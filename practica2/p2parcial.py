@@ -1,35 +1,60 @@
 import requests
 import json
-from pprint import pprint
 import ollama
 import time
+import re
+import os
+from dotenv import load_dotenv
+
 
 # =====================
 # CONFIGURACIÓN
 # =====================
-BUTLER = "http://147.96.81.252:8000"
-ALIAS = "garibaldi"
+
+load_dotenv() 
+
+def leer_buzon():
+    """Obtiene todos los mensajes y notificaciones."""
+    try:
+        r = requests.get(f"{BUTLER_URL}/info")
+        if r.status_code == 200:
+            return r.json()
+    except Exception as e:
+        print(f"Error conectando con buxón: {e}")
+    return {}
+
+
+def get_alias():
+    buzon = leer_buzon()
+    return buzon["Alias"][0]
+
+BUTLER_URL = os.getenv("BUTLER_URL")
+NOMBRE = os.getenv("NOMBRE")
+MODELO = os.getenv("MODELO")
+ALIAS = get_alias()
+
+print(BUTLER_URL, ALIAS, MODELO)
 
 # =====================
-# FUNCIONES API
+# COLORES
 # =====================
-def leer_buzon(guardado=False):
-    r = requests.get(BUTLER + "/info")
-    data = r.json()
-    if guardado:
-        with open("buzon.json", "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=4)
-    return data
+def print_color(texto, color):
+    colores = {
+        "rojo": "\033[31m", # error
+        "verde": "\033[32m", # correcto
+        "azul": "\033[34m",
+        "amarillo": "\033[33m"
+    }
+    print(f"{colores.get(color, '')}{texto}\033[0m")
 
-def ver_recursos():
-    buzon = leer_buzon()
-    return buzon.get("Recursos", {})
 
-def ver_objetivos():
-    buzon = leer_buzon()
-    return buzon.get("Objetivo", {})
+
+# =====================
+# FUNCIONES API (Cliente)
+# =====================
 
 def enviar_carta(destinatario, asunto, cuerpo):
+    """Envía un mensaje de texto a otro agente."""
     payload = {
         "remi": ALIAS,
         "dest": destinatario,
@@ -37,108 +62,225 @@ def enviar_carta(destinatario, asunto, cuerpo):
         "cuerpo": cuerpo,
         "id": ALIAS
     }
-    p = requests.post(BUTLER + "/carta", json=payload)
-    return p.status_code, p.text
+    try:
+        p = requests.post(f"{BUTLER_URL}/carta", json=payload)
+        return p.status_code, p.text
+    except Exception as e:
+        return 500, str(e)
 
 def enviar_paquete(destinatario, paquete):
+    """Envía recursos físicos. paquete ej: {'madera': 10}"""
     params = {"dest": destinatario}
-    p = requests.post(BUTLER + "/paquete", params=params, json=paquete)
-    return p.status_code, p.text
+    try:
+        p = requests.post(f"{BUTLER_URL}/paquete", params=params, json=paquete)
+        return p.status_code, p.text
+    except Exception as e:
+        return 500, str(e)
+    
+def ver_destinatarios():
+    r = requests.get(f"{BUTLER_URL}/gente")
+
+    data = r.json()
+
+    return data
+
+def get_estado_actual():
+    """Recopila toda la info necesaria para que el agente piense."""
+    datos = leer_buzon()
+    gente = ver_destinatarios()
+    return {
+        "mis_recursos": datos.get("Recursos", {}),
+        "mis_objetivos": datos.get("Objetivo", {}),
+        "buzon": datos.get("Buzon"), # Solo los últimos 10 para no saturar contexto
+        "agentes_visibles": gente # Si la API devuelve gente conectada
+    }
 
 # =====================
-# AGENTE AUTÓNOMO CON NEGOCIACIÓN
+# LÓGICA DEL AGENTE (Cerebro)
 # =====================
-SYSTEM_PROMPT = """
-Eres un agente autónomo que puede negociar recursos mediante cartas y paquetes.
-Reglas:
-- Solo puedes usar funciones: leer_buzon(), ver_recursos(), ver_objetivos(), enviar_carta(), enviar_paquete()
-- Siempre responde en JSON con la siguiente estructura:
 
-Ejemplos:
-1) Revisar recursos:
-{ "action": "ver_recursos" }
+SYSTEM_PROMPT = f"""
+Eres {ALIAS}, un agente comerciante autónomo inteligente.
+TU META: Conseguir los recursos de 'mis_objetivos' y maximizar tu Oro.
 
-2) Enviar propuesta de intercambio:
-{
-  "action": "enviar_carta",
-  "destinatario": "nombre",
-  "asunto": "Negociación",
-  "cuerpo": "Propongo cambiar X de recurso1 por Y de recurso2"
-}
+REGLAS DE COMERCIO (PROTOCOLO HANDSHAKE):
+1. FASE 1 - PROPUESTA: Envía cartas ('enviar_carta') a todos con ofertas. 
+   - Formato: "PROPUESTA: Te doy [cantidad] [recurso] a cambio de [cantidad] [recurso/oro]".
+2. FASE 2 - NEGOCIACIÓN: Si recibes una oferta, analiza si te conviene según tus objetivos.
+   - Si te interesa, responde: "ACEPTO trato: [detalles]".
+   - Si no, responde: "RECHAZO" o haz una contraoferta.
+3. FASE 3 - ENVÍO: Solo si lees un correo reciente que diga "ACEPTO" refiriéndose a un trato tuyo, procedes a enviar el paquete.
 
-3) Enviar paquete tras confirmación:
-{
-  "action": "enviar_paquete",
-  "destinatario": "nombre",
-  "paquete": { "recurso1": cantidad }
-}
-
-4) Esperar antes de siguiente acción:
-{ "action": "wait", "segundos": 5 }
-
-Objetivo:
-- Cumplir los objetivos dados por ver_objetivos()
-- Maximizar oro
-- Negociar inteligentemente intercambiando recursos según necesidad
+INSTRUCCIONES TÉCNICAS:
+- Recibirás el "Estado Actual" en formato JSON.
+- Debes responder ÚNICAMENTE con un texto explicativo con las siguientes palabras clave:
+  - "ACEPTAR" si decides aceptar una oferta.
+  - "RECHAZO" si decides rechazar una oferta.
+  - "esperar" si no es el momento de actuar.
+- El texto debe ser breve y justificar la decisión tomada.
 """
 
-def agente_qwen3_autonomo():
-    print("🤖 Agente negociador autónomo iniciado...")
+def interpretar_respuesta(respuesta):
+    """Interpreta la respuesta textual y decide la acción adecuada."""
+    if "aceptar" in respuesta.lower() or "acepta" in respuesta.lower():
+        # Buscar el destinatario y los detalles de la oferta para construir el paquete
+        destinatario = re.search(r"de (\w+)", respuesta)
+        return {
+            "pensamiento": "Acepto la oferta, ya que es beneficiosa para mis objetivos.",
+            "accion": "enviar_carta",
+            "params": {
+                "destinatario": destinatario.group(1),
+                "asunto": "ACEPTO",
+                "cuerpo": respuesta
+            }
+        }
+    
+    elif "rechazo" in respuesta.lower() or "rechazar" in respuesta.lower():
+        # Responder con rechazo si el modelo decide no aceptar la oferta
+        destinatario = re.search(r"de (\w+)", respuesta)
+        return {
+            "pensamiento": "Rechazo la oferta, no me conviene.",
+            "accion": "enviar_carta",
+            "params": {
+                "destinatario": destinatario.group(1),
+                "asunto": "RECHAZO",
+                "cuerpo": respuesta
+            }
+        }
+    
+    elif "esperar" in respuesta.lower():
+        # Si no hay acción inmediata, esperar
+        return {
+            "pensamiento": "No hay ofertas que aceptar o rechazar, decido esperar.",
+            "accion": "esperar",
+            "params": {}
+        }
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    negociaciones_pendientes = {}  # key: remitente, value: propuesta enviada
+    # Si no es una respuesta clara, también podemos decidir esperar
+    return {
+        "pensamiento": "La respuesta no es clara, espero más información.",
+        "accion": "esperar",
+        "params": {}
+    }
+
+def hacer_oferta(estado):
+    """Genera una oferta de intercambio activa para iniciar negociaciones."""
+    # Propuesta de intercambio agresiva
+    if estado["mis_recursos"].get("oro", 0) < 5:  # Si no tienes mucho oro, ofrece recursos comunes.
+        propuesta = f"PROPUESTA: Te doy 10 piedra a cambio de 1 oro"
+        destinatario = estado["agentes_visibles"][0]["Alias"]  # Elige al primer agente visible para la oferta
+        return {
+            "pensamiento": "Estoy ofreciendo una oferta para obtener más oro.",
+            "accion": "enviar_carta",
+            "params": {
+                "destinatario": destinatario,
+                "asunto": "PROPUESTA de intercambio",
+                "cuerpo": propuesta
+            }
+        }
+
+    return None
+
+def ejecutar_ciclo():
+    print_color(f"Agente {ALIAS} ({MODELO}) iniciado. Presiona Ctrl+C para detener.", "azul")
+    
+    errores_consecutivos = 0
 
     while True:
-        recursos = ver_recursos()
-        objetivos = ver_objetivos()
-        buzones = leer_buzon()
+        try:
+            # 1. Obtener percepción del entorno
+            estado = get_estado_actual()
+            
+            # Verificación rápida de victoria
+            cumplido = True
+            for rec, cant in estado["mis_objetivos"].items():
+                if estado["mis_recursos"].get(rec, 0) < cant:
+                    cumplido = False
+                    break
+            
+            if cumplido:
+                print_color("¡OBJETIVOS CUMPLIDOS!", "amarillo")
+                break
 
-        # Revisar correos de ofertas y confirmaciones
-        for mail in buzones.get("Correos", []):
-            remitente = mail.get("remi")
-            asunto = mail.get("asunto", "").lower()
-            cuerpo = mail.get("cuerpo", "").lower()
+            # 2. Construir el prompt (Stateless: Contexto limpio cada vez)
+            prompt_usuario = f"""
+            ESTADO ACTUAL:
+            {json.dumps(estado, indent=2, ensure_ascii=False)}
+            
+            Analiza tu buzón buscando respuestas de "ACEPTO" o nuevas ofertas.
+            Analiza tus recursos vs objetivos.
+            Decide la siguiente mejor acción.
+            """
 
-            if "oferta" in asunto and remitente not in negociaciones_pendientes:
-                # Decidir propuesta de intercambio
-                # regla simple: dar 1 unidad de lo que sobra por 1 unidad de lo que falta
-                recurso_falta = None
-                recurso_sobra = None
-                for r, c in objetivos.items():
-                    falta = c - recursos.get(r, 0)
-                    if falta > 0:
-                        recurso_falta = r
-                        break
-                for r, v in recursos.items():
-                    if objetivos.get(r,0) <= v:
-                        recurso_sobra = r
-                        break
+            messages = [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": prompt_usuario}
+            ]
 
-                if recurso_falta and recurso_sobra:
-                    cuerpo_propuesta = f"Hola {remitente}, propongo cambiar 1 de {recurso_sobra} por 1 de {recurso_falta}."
-                    status, msg = enviar_carta(remitente, "Negociación", cuerpo_propuesta)
-                    print(f"✉️ Propuesta enviada a {remitente}: {cuerpo_propuesta} ({status})")
-                    negociaciones_pendientes[remitente] = (recurso_sobra, recurso_falta)
+            # 3. Llamada al modelo
+            print_color("Pensando...", "verde")
+            response = ollama.chat(model=MODELO, messages=messages)
+            contenido_llm = response['message']['content']
 
-            # Confirmación de intercambio
-            if "confirmación" in asunto or "aceptado" in cuerpo:
-                if remitente in negociaciones_pendientes:
-                    sobra, falta = negociaciones_pendientes.pop(remitente)
-                    paquete = {sobra: 1}
-                    status, msg = enviar_paquete(remitente, paquete)
-                    print(f"📦 Enviado paquete a {remitente} tras confirmación: {paquete} ({status})")
+            print_color(contenido_llm, "amarillo")
 
-        # Comprobar si objetivo alcanzado
-        cumplido = all(recursos.get(r, 0) >= c for r, c in objetivos.items())
-        if cumplido:
-            print("✅ Objetivo final alcanzado!")
+            # 4. Procesar respuesta
+            decision = interpretar_respuesta(contenido_llm)
+            
+            if not decision:
+                print_color(f"No se pudo interpretar la respuesta correctamente.", "rojo")
+                errores_consecutivos += 1
+                if errores_consecutivos > 3:
+                    print("Durmiendo extra por errores...")
+                    time.sleep(10)
+                continue
+            
+            errores_consecutivos = 0 # Reset si fue bien
+            
+            # Mostrar qué piensa el agente
+            print_color(f"PENSAMIENTO: {decision.get('pensamiento')}", "azul")
+            
+            accion = decision.get("accion")
+            params = decision.get("params", {})
+            print_color(accion, "azul")
+            print_color(params, "azul")
+            # 5. Ejecutar acción
+            if accion == "enviar_carta":
+                status, msg = enviar_carta(params.get("destinatario"), params.get("asunto"), params.get("cuerpo"))
+                print_color(f"Carta enviada a {params.get('destinatario')}: {status}", "verde")
+
+            elif accion == "enviar_paquete":
+                # Validación de seguridad local antes de enviar
+                dest = params.get("destinatario")
+                paq = params.get("paquete", {})
+                
+                # Chequeo de inventario
+                puede_enviar = True
+                for r, c in paq.items():
+                    if estado["mis_recursos"].get(r, 0) < c:
+                        print_color(f"BLOQUEADO: El modelo intentó enviar {c} de {r} pero solo tiene {estado['mis_recursos'].get(r, 0)}", "rojo")
+                        puede_enviar = False
+                
+                if puede_enviar:
+                    status, msg = enviar_paquete(dest, paq)
+                    print_color(f"Paquete enviado a {dest}: {paq} | Status: {status}", "verde")
+
+            elif accion == "esperar":
+                print("El agente decide esperar...")
+            
+            else:
+                print_color(f"Acción desconocida: {accion}", "rojo")
+
+            # Pausa para no saturar el servidor y dar tiempo a respuestas
+            time.sleep(5)
+
+        except KeyboardInterrupt:
+            print("\nAgente detenido por el usuario.")
             break
+        except Exception as e:
+            print_color(f"Error crítico en el ciclo: {e}", "rojo")
+            time.sleep(5)
 
-        # Dar tiempo antes de siguiente ciclo
-        time.sleep(5)
-
-# =====================
-# ENTRY POINT
-# =====================
 if __name__ == "__main__":
-    agente_qwen3_autonomo()
+
+    ejecutar_ciclo()
