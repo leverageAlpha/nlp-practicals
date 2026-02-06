@@ -1,155 +1,205 @@
+import sys
+import json 
 import requests
-import json
-from pprint import pprint
-import ollama
+import os
+from dotenv import load_dotenv
 import time
+import re
+import ollama
 
+load_dotenv()
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+root_dir = os.path.dirname(current_dir)
+sys.path.append(root_dir)
+
+from funcionesbutler import * 
 # =====================
-# CONFIGURACIÓN
+# LÓGICA DEL AGENTE (Cerebro)
 # =====================
-BUTLER = "http://147.96.81.252:8000"
-ALIAS = "garibaldi"
 
-# =====================
-# FUNCIONES API
-# =====================
-def leer_buzon(guardado=False):
-    r = requests.get(BUTLER + "/info")
-    data = r.json()
-    if guardado:
-        with open("buzon.json", "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=4)
-    return data
+SYSTEM_PROMPT = f"""
+Eres {ALIAS}, un agente comerciante autónomo inteligente.
+TU META: Conseguir los recursos de 'mis_objetivos' y maximizar tu Oro.
 
-def ver_destinatarios():
-    r = requests.get(BUTLER + "/gente")
-    return r.json()
+REGLAS DE COMERCIO (PROTOCOLO HANDSHAKE):
+1. FASE 1 - PROPUESTA: Envía cartas ('enviar_carta') a todos con ofertas. 
+   - Formato: "PROPUESTA: Te doy [cantidad] [recurso] a cambio de [cantidad] [recurso/oro]".
+2. FASE 2 - NEGOCIACIÓN: Si recibes una oferta, analiza si te conviene según tus objetivos.
+   - Si te interesa, responde: "ACEPTO trato: [detalles]".
+   - Si no, responde: "RECHAZO" o haz una contraoferta.
+3. FASE 3 - ENVÍO: Solo si lees un correo reciente que diga "ACEPTO" refiriéndose a un trato tuyo, procedes a enviar el paquete.
 
-def enviar_carta(destinatario, asunto, cuerpo):
-    payload = {
-        "remi": ALIAS,
-        "dest": destinatario,
-        "asunto": asunto,
-        "cuerpo": cuerpo,
-        "id": ALIAS
-    }
-    p = requests.post(BUTLER + "/carta", json=payload)
-    return p.status_code, p.text
-
-def enviar_paquete(destinatario, paquete):
-    params = {"dest": destinatario}
-    p = requests.post(BUTLER + "/paquete", params=params, json=paquete)
-    return p.status_code, p.text
-
-def ver_recursos():
-    buzon = leer_buzon()
-    return buzon.get("Recursos", {})
-
-def ver_objetivos():
-    buzon = leer_buzon()
-    return buzon.get("Objetivo", {})
-
-# =====================
-# AGENTE AUTÓNOMO CON QWEN3
-# =====================
-SYSTEM_PROMPT = """
-Eres un agente autónomo que puede usar estas funciones:
-
-1. ver_recursos() -> devuelve los recursos actuales.
-2. ver_objetivos() -> devuelve los objetivos.
-3. leer_buzon() -> devuelve los correos recibidos.
-4. enviar_carta(destinatario, asunto, cuerpo) -> envía una carta.
-5. enviar_paquete(destinatario, paquete) -> envía recursos.
-
-Normas:
-- Siempre responde en JSON con un "action".
-- Actions posibles:
-  - "ver_recursos"
-  - "ver_objetivos"
-  - "leer_buzon"
-  - "enviar_carta": { "destinatario": "...", "asunto": "...", "cuerpo": "..." }
-  - "enviar_paquete": { "destinatario": "...", "paquete": { "recurso": cantidad } }
-  - "wait": esperar antes de la siguiente acción
-
-Tu objetivo:
-- Cumplir todos los objetivos de ver_objetivos().
-- Maximizar oro.
-- Negociar recursos usando correos detectando ofertas.
+INSTRUCCIONES TÉCNICAS:
+- Recibirás el "Estado Actual" en formato JSON.
+- Debes responder ÚNICAMENTE con un texto explicativo con las siguientes palabras clave:
+  - "ACEPTAR" si decides aceptar una oferta.
+  - "RECHAZO" si decides rechazar una oferta.
+  - "esperar" si no es el momento de actuar.
+- El texto debe ser breve y justificar la decisión tomada.
 """
 
-def agente_qwen3_autonomo():
-    print("🤖 Agente Qwen3 autónomo iniciado...")
-
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-
-    while True:
-        # Le damos al modelo información actual
-        recursos = ver_recursos()
-        objetivos = ver_objetivos()
-        buzones = leer_buzon()
-
-        context = {
-            "recursos": recursos,
-            "objetivos": objetivos,
-            "correos": buzones.get("Correos", [])
+def interpretar_respuesta(respuesta):
+    """Interpreta la respuesta textual y decide la acción adecuada."""
+    if "aceptar" in respuesta.lower() or "acepta" in respuesta.lower():
+        # Buscar el destinatario y los detalles de la oferta para construir el paquete
+        destinatario = re.search(r"de (\w+)", respuesta)
+        return {
+            "pensamiento": "Acepto la oferta, ya que es beneficiosa para mis objetivos.",
+            "accion": "enviar_carta",
+            "params": {
+                "destinatario": destinatario.group(1),
+                "asunto": "ACEPTO",
+                "cuerpo": respuesta
+            }
+        }
+    
+    elif "rechazo" in respuesta.lower() or "rechazar" in respuesta.lower():
+        # Responder con rechazo si el modelo decide no aceptar la oferta
+        destinatario = re.search(r"de (\w+)", respuesta)
+        return {
+            "pensamiento": "Rechazo la oferta, no me conviene.",
+            "accion": "enviar_carta",
+            "params": {
+                "destinatario": destinatario.group(1),
+                "asunto": "RECHAZO",
+                "cuerpo": respuesta
+            }
+        }
+    
+    elif "esperar" in respuesta.lower():
+        # Si no hay acción inmediata, esperar
+        return {
+            "pensamiento": "No hay ofertas que aceptar o rechazar, decido esperar.",
+            "accion": "esperar",
+            "params": {}
         }
 
-        messages.append({"role": "user", "content": f"Estado actual:\n{json.dumps(context)}\nDecide tu siguiente acción."})
+    # Si no es una respuesta clara, también podemos decidir esperar
+    return {
+        "pensamiento": "La respuesta no es clara, espero más información.",
+        "accion": "esperar",
+        "params": {}
+    }
 
-        # Llamada a Qwen3
-        response = ollama.chat(
-            model="qwen3",
-            messages=messages
-        )
+def hacer_oferta(estado):
+    """Genera una oferta de intercambio activa para iniciar negociaciones."""
+    # Propuesta de intercambio agresiva
+    if estado["mis_recursos"].get("oro", 0) < 5:  # Si no tienes mucho oro, ofrece recursos comunes.
+        propuesta = f"PROPUESTA: Te doy 10 piedra a cambio de 1 oro"
+        destinatario = estado["agentes_visibles"][0]["Alias"]  # Elige al primer agente visible para la oferta
+        return {
+            "pensamiento": "Estoy ofreciendo una oferta para obtener más oro.",
+            "accion": "enviar_carta",
+            "params": {
+                "destinatario": destinatario,
+                "asunto": "PROPUESTA de intercambio",
+                "cuerpo": propuesta
+            }
+        }
 
-        assistant_msg = response['message']['content']
-        messages.append({"role": "assistant", "content": assistant_msg})
+    return None
 
-        # Intentamos leer JSON del asistente
+def ejecutar_ciclo():
+    print_color(f"Agente {ALIAS} ({MODELO}) iniciado. Presiona Ctrl+C para detener.", "azul")
+    
+    errores_consecutivos = 0
+
+    while True:
         try:
-            decision = json.loads(assistant_msg)
-        except:
-            print("❌ Qwen3 no respondió en JSON válido, espera 5s y reintenta")
+            # 1. Obtener percepción del entorno
+            estado = get_estado_actual()
+            
+            # Verificación rápida de victoria
+            cumplido = True
+            for rec, cant in estado["mis_objetivos"].items():
+                if estado["mis_recursos"].get(rec, 0) < cant:
+                    cumplido = False
+                    break
+            
+            if cumplido:
+                print_color("¡OBJETIVOS CUMPLIDOS!", "amarillo")
+                break
+
+            # 2. Construir el prompt (Stateless: Contexto limpio cada vez)
+            prompt_usuario = f"""
+            ESTADO ACTUAL:
+            {json.dumps(estado, indent=2, ensure_ascii=False)}
+            
+            Analiza tu buzón buscando respuestas de "ACEPTO" o nuevas ofertas.
+            Analiza tus recursos vs objetivos.
+            Decide la siguiente mejor acción.
+            """
+
+            messages = [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": prompt_usuario}
+            ]
+
+            # 3. Llamada al modelo
+            print_color("Pensando...", "verde")
+            response = ollama.chat(model=MODELO, messages=messages)
+            contenido_llm = response['message']['content']
+
+            print_color(contenido_llm, "amarillo")
+
+            # 4. Procesar respuesta
+            decision = interpretar_respuesta(contenido_llm)
+            
+            if not decision:
+                print_color(f"No se pudo interpretar la respuesta correctamente.", "rojo")
+                errores_consecutivos += 1
+                if errores_consecutivos > 3:
+                    print("Durmiendo extra por errores...")
+                    time.sleep(10)
+                continue
+            
+            errores_consecutivos = 0 # Reset si fue bien
+            
+            # Mostrar qué piensa el agente
+            print_color(f"PENSAMIENTO: {decision.get('pensamiento')}", "azul")
+            
+            accion = decision.get("accion")
+            params = decision.get("params", {})
+            print_color(accion, "azul")
+            print_color(params, "azul")
+            # 5. Ejecutar acción
+            if accion == "enviar_carta":
+                status, msg = enviar_carta(params.get("destinatario"), params.get("asunto"), params.get("cuerpo"))
+                print_color(f"Carta enviada a {params.get('destinatario')}: {status}", "verde")
+
+            elif accion == "enviar_paquete":
+                # Validación de seguridad local antes de enviar
+                dest = params.get("destinatario")
+                paq = params.get("paquete", {})
+                
+                # Chequeo de inventario
+                puede_enviar = True
+                for r, c in paq.items():
+                    if estado["mis_recursos"].get(r, 0) < c:
+                        print_color(f"BLOQUEADO: El modelo intentó enviar {c} de {r} pero solo tiene {estado['mis_recursos'].get(r, 0)}", "rojo")
+                        puede_enviar = False
+                
+                if puede_enviar:
+                    status, msg = enviar_paquete(dest, paq)
+                    print_color(f"Paquete enviado a {dest}: {paq} | Status: {status}", "verde")
+
+            elif accion == "esperar":
+                print("El agente decide esperar...")
+            
+            else:
+                print_color(f"Acción desconocida: {accion}", "rojo")
+
+            # Pausa para no saturar el servidor y dar tiempo a respuestas
             time.sleep(5)
-            continue
 
-        # ===== Ejecutar acción del agente =====
-        action = decision.get("action")
-
-        if action == "ver_recursos":
-            pprint(ver_recursos())
-        elif action == "ver_objetivos":
-            pprint(ver_objetivos())
-        elif action == "leer_buzon":
-            pprint(leer_buzon())
-        elif action == "enviar_carta":
-            d = decision.get("destinatario")
-            a = decision.get("asunto")
-            c = decision.get("cuerpo")
-            status, msg = enviar_carta(d, a, c)
-            print(f"✉️ Carta enviada a {d} ({a}): {status}")
-        elif action == "enviar_paquete":
-            d = decision.get("destinatario")
-            p = decision.get("paquete")
-            status, msg = enviar_paquete(d, p)
-            print(f"📦 Paquete enviado a {d}: {p} ({status})")
-        elif action == "wait":
-            print("⏳ Esperando 5 segundos...")
-            time.sleep(5)
-        else:
-            print("⚠️ Acción desconocida o fin del plan:", decision)
-
-        # Chequear si ya cumplimos objetivo
-        cumplido = all(recursos.get(r, 0) >= c for r, c in objetivos.items())
-        if cumplido:
-            print("✅ Objetivo final alcanzado!")
+        except KeyboardInterrupt:
+            print("\nAgente detenido por el usuario.")
             break
+        except Exception as e:
+            print_color(f"Error crítico en el ciclo: {e}", "rojo")
+            time.sleep(5)
 
-        # Pequeña pausa antes del siguiente ciclo
-        time.sleep(2)
-
-# =====================
-# ENTRY POINT
-# =====================
 if __name__ == "__main__":
-    agente_qwen3_autonomo()
+    print("hey", flush=True)  # El flush=True obliga a mostrarlo ya
+    ejecutar_ciclo()
