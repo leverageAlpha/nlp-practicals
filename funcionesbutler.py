@@ -62,13 +62,14 @@ def enviar_carta(destinatario, asunto, cuerpo):
 
 def enviar_paquete(destinatario, paquete):
     """Envía recursos físicos. paquete ej: {'madera': 10}"""
+    paquete_limpio = {k: int(v) for k, v in paquete.items()}
+
     params = {"dest": destinatario}
     try:
-        p = requests.post(f"{BUTLER_URL}/paquete", params=params, json=paquete)
+        p = requests.post(f"{BUTLER_URL}/paquete", params=params, json=paquete_limpio)
         return p.status_code, p.text
     except Exception as e:
         return 500, str(e)
-
 
 def borrar_mail(uid):
     url = f"{BUTLER_URL}/mail/{uid}"
@@ -111,7 +112,8 @@ def print_color(texto, color):
     print(f"{colores.get(color, '')}{texto}\033[0m")
 
 
-BUTLER_URL = os.getenv("BUTLER_CASA")
+BUTLER_URL = os.getenv("BUTLER_URL")
 NOMBRE = os.getenv("NOMBRE")
 MODELO = os.getenv("MODELO")
-ALIAS = get_alias()
+ALIAS = os.getenv("NOMBRE")
+#get_alias()
