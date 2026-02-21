@@ -1,0 +1,9 @@
+ollama_install_pc.txt
+
+__pycache__/
+
+
+.venv/
+
+.env
+

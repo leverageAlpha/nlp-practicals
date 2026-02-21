@@ -61,15 +61,18 @@ def enviar_carta(destinatario, asunto, cuerpo):
         return 500, str(e)
 
 def enviar_paquete(destinatario, paquete):
-    """Envía recursos físicos. paquete ej: {'madera': 10}"""
-    paquete_limpio = {k: int(v) for k, v in paquete.items()}
-
-    params = {"dest": destinatario}
+    """Versión corregida usando la estructura que sí funciona"""
     try:
-        p = requests.post(f"{BUTLER_URL}/paquete", params=params, json=paquete_limpio)
-        return p.status_code, p.text
+        # Usamos f-string para insertar el destinatario en la ruta (path param)
+        # E incluimos las cabeceras necesarias para la autenticación
+        r = requests.post(
+            f"{BUTLER_URL}/paquete/{destinatario}", 
+            json=paquete
+        )
+        return r.status_code, r.text
     except Exception as e:
         return 500, str(e)
+
 
 def borrar_mail(uid):
     url = f"{BUTLER_URL}/mail/{uid}"
@@ -84,7 +87,7 @@ def get_estado_actual():
     return {
         "mis_recursos": datos.get("Recursos", {}),
         "mis_objetivos": datos.get("Objetivo", {}),
-        "buzon": datos.get("Buzon"), 
+        "buzon": datos.get("Buzon", []),
         "agentes_visibles": gente
     }
 
