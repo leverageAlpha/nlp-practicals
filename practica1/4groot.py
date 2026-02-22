@@ -6,7 +6,6 @@ import requests
 import ollama
 from dotenv import load_dotenv
 
-load_dotenv()
 
 current_dir = os.path.dirname(os.path.abspath(__file__))
 root_dir = os.path.dirname(current_dir)
@@ -19,7 +18,7 @@ from funcionesbutler import *
 # =====================
 
 # =====================
-# TOOL DE ESTRUCTURA DINÁMICA
+# TOOL DE ESTRUCTURA DINÁMICA (MODIFICADO: COMBINADO)
 # =====================
 def generar_schema_dinamico(lista_validos):
     return {
@@ -53,7 +52,7 @@ def generar_schema_dinamico(lista_validos):
     }
 
 # =====================
-# SYSTEM PROMPT 
+# SYSTEM PROMPT (REFORZADO)
 # =====================
 
 SYSTEM_PROMPT = f"""
@@ -93,7 +92,7 @@ def ejecutar_ciclo():
             estado = get_estado_actual()
             mis_recursos = estado["mis_recursos"]
             mis_objetivos = estado["mis_objetivos"]
-            buzon = estado.get("buzon") or []
+            buzon = estado["buzon"]
 
             # 2. Calcular Faltantes (Lo que necesito - Lo que tengo)
             faltantes = {}
@@ -120,14 +119,7 @@ def ejecutar_ciclo():
 
             # 4. Preparar Contexto de Agentes
             raw_destinatarios = ver_destinatarios()
-            nombres_validos = []
-            for agente in raw_destinatarios:
-                if isinstance(agente, dict):
-                    alias_agente = agente.get("alias")
-                    if alias_agente and alias_agente != ALIAS:
-                        nombres_validos.append(alias_agente)
-                elif agente != ALIAS:
-                    nombres_validos.append(agente)
+            nombres_validos = [n for n in raw_destinatarios if n != ALIAS]
 
             print("nombres validos", nombres_validos)
             print("estado", estado)
@@ -140,7 +132,7 @@ def ejecutar_ciclo():
                 instruccion_turno = f"ESTRATEGIA: No tienes mensajes. Tienes que TOMAR LA INICIATIVA. Elige a uno de los AGENTES DISPONIBLES: {nombres_validos} y propón un intercambio SIMPLE (1 unidad por 1 unidad) para conseguir {list(faltantes.keys())}."
             else:
                 print("buzon NO vacio")
-                bloque_buzon = f"📬 MENSAJES RECIBIDOS (Lee atentamente):\n{json.dumps(buzon, indent=2)}"
+                bloque_buzon = f"MENSAJES RECIBIDOS (Lee atentamente):\n{json.dumps(buzon, indent=2)}"
                 instruccion_turno = "ESTRATEGIA: Tienes mensajes pendientes. Prioriza CERRAR TRATOS (enviar paquetes) si te han aceptado, o responder ofertas manteniendo la regla de 1 unidad por 1 unidad."
 
             prompt_usuario = f"""
@@ -188,7 +180,7 @@ def ejecutar_ciclo():
             contenido_paquete = decision.get("contenido_paquete")
             razonamiento = decision.get("razonamiento", "")
 
-            print(f"🧠 PENSAMIENTO: {razonamiento}")
+            print(f"PENSAMIENTO: {razonamiento}")
 
             # 7. Ejecución de Acciones
             if accion == "esperar":
@@ -203,24 +195,25 @@ def ejecutar_ciclo():
                     if posible:
                         c, txt = enviar_paquete(destinatario, contenido_paquete)
                         if c == 200:
-                            print_color(f"📦 PAQUETE ENVIADO a {destinatario}: {contenido_paquete}", "verde")
+                            print_color(f"PAQUETE ENVIADO a {destinatario}: {contenido_paquete}", "verde")
                             # Confirmación automática por carta para avisar al otro
                             texto_confirmacion = f"CONFIRMACION: Te acabo de enviar el paquete con {json.dumps(contenido_paquete)}. {mensaje_carta}"
                             enviar_carta(destinatario, "ENVIO_REALIZADO", texto_confirmacion)
                         else:
-                            print_color(f"❌ ERROR ENVIO PAQUETE ({c}): {txt}", "rojo")
+                            print_color(f"ERROR ENVIO PAQUETE ({c}): {txt}", "rojo")
                     else:
-                        print_color(f"⚠️ NO TIENES RECURSOS SUFICIENTES para enviar: {contenido_paquete}", "amarillo")
+                        print_color(f"NO TIENES RECURSOS SUFICIENTES para enviar: {contenido_paquete}", "amarillo")
                         # Opcional: Enviar carta de disculpa
                         enviar_carta(destinatario, "ERROR", "Perdona, calculé mal y no tengo los recursos acordados.")
                 else:
-                    print_color("⚠️ Error de lógica: El modelo quiso enviar pero el paquete estaba vacío.", "rojo")
+                    print_color("Error de lógica: El modelo quiso enviar pero el paquete estaba vacío.", "rojo")
 
             elif accion in ["proponer_trato", "rechazar"]:
                 # Lógica solo carta
                 if destinatario and mensaje_carta:
                     s, m = enviar_carta(destinatario, accion.upper(), mensaje_carta)
-                    print_color(f"✉️ CARTA a {destinatario} ({accion}): \"{mensaje_carta}\"", "azul")
+                    print_color(f"CARTA a {destinatario} ({accion}): \"{mensaje_carta}\"", "azul")
+
 
         except KeyboardInterrupt:
             print("Deteniendo agente...")
@@ -229,23 +222,10 @@ def ejecutar_ciclo():
             print_color(f"Error critico en el ciclo: {e}", "rojo")
 
 if __name__ == "__main__":
-    print("=== BIENVENIDO AL AGENTE DE COMERCIO AUTÓNOMO ===")
-    
-    # Lógica simple de inicio
-    crear = input("¿Crear alias nuevo? :")
-    
-    if crear.lower().strip() == "si":
-        mi_alias = input("Introduce tu ALIAS para esta sesión: ")
-        try:
-            url_registro = f"{BUTLER_URL}/alias/{mi_alias}"
-            res = requests.post(url_registro)
-            
-            if res.status_code in [200, 201]:
-                print(f"✓ Alias '{mi_alias}' vinculado con éxito.")
-                ejecutar_ciclo()
-            else:
-                print(f"Error al registrar alias: {res.text}")
-        except Exception as e:
-            print(f"Error de conexión inicial: {e}")
-    else:
-        ejecutar_ciclo()
+    try:
+        crear_alias()
+    except:
+        print("USUARIO YA CREADO")
+    print(ver_destinatarios())
+
+    ejecutar_ciclo()
