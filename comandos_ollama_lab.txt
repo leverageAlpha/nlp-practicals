@@ -1,3 +1,0 @@
-wget https://ollama.com/download/ollama-linux-amd64.tar.zst
-tar xf archivo que se crea
-bin/ollama serve

@@ -1,9 +1,19 @@
-ollama_install_pc.txt
+# Build artifacts
+dist/
+build/
+*.egg-info/
 
-__pycache__/
-
-
+# Virtual environments
 .venv/
+venv/
 
+# Tool caches
+.ruff_cache/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Local environment files
 .env
 

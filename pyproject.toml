@@ -1,13 +1,18 @@
 [project]
-name = "pln"
-version = "0.1.0"
-description = "Add your description here"
+name = "fdi_pln_2610_p1"
+version = "1.0"
+description = "Agente comerciante PLN - Equipo 10"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "dotenv>=0.9.9",
     "ollama>=0.6.1",
-    "pprintpp>=0.4.0",
     "python-dotenv>=1.2.1",
     "requests>=2.32.5",
 ]
+
+[project.scripts]
+fdi-pln-2610-p1 = "fdi_pln_2610_p1.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
