@@ -8,7 +8,7 @@
 ## Descripcion
 
 Agente comerciante autonomo para Butler.
-La estrategia activa en `src` es **9groot** (alias por defecto `NOMBRE=9groot`).
+La estrategia activa en `src` es **agente.py** (alias por defecto `NOMBRE=groot`).
 
 ## Requisitos
 
@@ -29,7 +29,7 @@ Tambien puede usarse `.env`:
 
 ```env
 FDI_PLN__BUTLER_ADDRESS="http://147.96.84.134:7719"
-NOMBRE="9groot"
+NOMBRE="groot"
 MODELO="qwen3:8b"
 MODO_MONOPUESTO=false
 ```

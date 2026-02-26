@@ -204,7 +204,7 @@ Nunca incluyas lo que esperas recibir.
 
 
 def ejecutar_ciclo():
-    titulo(f"AGENTE {ALIAS} | Estrategia 9groot")
+    titulo(f"AGENTE {ALIAS} | Estrategia groot")
     turno = 0
 
     while True:
