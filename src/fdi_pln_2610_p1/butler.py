@@ -96,7 +96,7 @@ def marcar_como_leidos(correos_leidos, uids):
 def crear_alias(nombre):
     url = f"{BUTLER_URL}/alias/{nombre}"
     try:
-        response = requests.post(url)
+        response = requests.post(url, params=_params())
         return response.status_code, response.text
     except requests.exceptions.RequestException as e:
         return None, f"Error de conexión: {e}"
@@ -137,7 +137,7 @@ def enviar_carta(destinatario, asunto, cuerpo):
         "id": ALIAS,
     }
     try:
-        p = requests.post(f"{BUTLER_URL}/carta", json=payload)
+        p = requests.post(f"{BUTLER_URL}/carta", json=payload, params=_params())
         return p.status_code, p.text
     except Exception as e:
         return 500, str(e)
