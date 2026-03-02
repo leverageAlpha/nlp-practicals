@@ -25,7 +25,6 @@
 ├── 📁 p2-g10/                # Contenido de la práctica 2
 │        ├── 📁 originales/   # Frases originales
 │        ├── 📁 sinteticos/   # Frases sintéticas
-│        ├── 📁 letras/       # Letras o frases generadas
 │        └── README_P2.md     # Readme explicando el contenido de la P2
 │
 ├── .gitignore                # Archivos excluidos de Git
