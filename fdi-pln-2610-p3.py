@@ -5,6 +5,7 @@ import typer
 
 app = typer.Typer(help="Herramienta para codificar y decodificar entre UTF-8 y PLNCG26")
 
+# Tabla de puntuación: de byte a símbolo (decodificar).
 PUNTUACION_DEC = {
     70: ".",
     71: ",",
@@ -39,9 +40,12 @@ PUNTUACION_DEC = {
     100: "#",
     101: "*",
 }
+# Generamos la tabla inversa para codificar.
 PUNTUACION_COD = {v: k for k, v in PUNTUACION_DEC.items()}
 
+# Tildes: cuando vemos la base + modificador, transformamos la letra.
 TILDES_DEC = {"a": "á", "e": "é", "i": "í", "o": "ó", "u": "ú"}
+# Letras especiales: se codifican como (letra_base, modificador).
 LETRAS_COD = {
     "á": (20, 50),
     "é": (24, 50),
@@ -51,10 +55,12 @@ LETRAS_COD = {
     "ñ": (33, 52),
     "ü": (40, 51),
 }
+# Modificadores posibles tras una letra base.
 MODIFICADORES = {50, 51, 52, 53}
 
 
 def decodificar_plncg26(data: bytes) -> bytes:
+    # Recorremos byte a byte y vamos construyendo el texto.
     resultado = []
     i = 0
 
@@ -63,16 +69,20 @@ def decodificar_plncg26(data: bytes) -> bytes:
         i += 1
 
         if b == 10:
+            # Salto de línea.
             resultado.append("\n")
         elif b == 11:
+            # Espacio.
             resultado.append(" ")
         elif 20 <= b < 46:
+            # Letra base (a-z). Luego buscamos modificadores.
             char = chr(b - 20 + ord("a"))
             mayuscula = False
             tiene_tilde = False
             tiene_dieresis = False
             tiene_ene = False
 
+            # Leemos todos los modificadores seguidos.
             while i < len(data) and data[i] in MODIFICADORES:
                 m = data[i]
                 i += 1
@@ -85,6 +95,7 @@ def decodificar_plncg26(data: bytes) -> bytes:
                 elif m == 52:
                     tiene_ene = True
 
+            # Aplicamos el modificador correcto a la letra base.
             if tiene_ene and char == "n":
                 char = "ñ"
             elif tiene_dieresis and char == "u":
@@ -94,16 +105,20 @@ def decodificar_plncg26(data: bytes) -> bytes:
 
             resultado.append(char.upper() if mayuscula else char)
         elif 60 <= b < 70:
+            # Dígitos 0-9.
             resultado.append(str(b - 60))
         elif b in PUNTUACION_DEC:
+            # Signos de puntuación conocidos.
             resultado.append(PUNTUACION_DEC[b])
         else:
+            # Byte fuera de la tabla: marcamos con reemplazo.
             resultado.append("�")
 
     return "".join(resultado).encode("utf-8")
 
 
 def codificar_plncg26(data: bytes) -> bytes:
+    # Normalizamos saltos de línea y decodificamos a texto.
     texto = (
         data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     )
@@ -111,14 +126,19 @@ def codificar_plncg26(data: bytes) -> bytes:
 
     for c in texto:
         if c == "\n":
+            # Salto de línea.
             resultado.append(10)
         elif c == " ":
+            # Espacio.
             resultado.append(11)
         elif c in PUNTUACION_COD:
+            # Signos de puntuación.
             resultado.append(PUNTUACION_COD[c])
         elif c in "0123456789":
+            # Dígitos 0-9.
             resultado.append(60 + int(c))
         elif c.lower() in "abcdefghijklmnopqrstuvwxyzáéíóúñü":
+            # Letras: base + modificadores si hace falta.
             base = c.lower()
             mayuscula = c.isupper()
 
@@ -133,6 +153,7 @@ def codificar_plncg26(data: bytes) -> bytes:
                 if mayuscula:
                     resultado.append(53)
         else:
+            # Si no sabemos codificar, usamos '?' como reemplazo.
             if "?" in PUNTUACION_COD:
                 resultado.append(PUNTUACION_COD["?"])
 
@@ -143,6 +164,7 @@ def detectar_plncg26(data: bytes) -> float:
     if not data:
         return 0.0
 
+    # Decodificamos una muestra y comprobamos cuántos caracteres parecen válidos.
     texto = decodificar_plncg26(data[:2000]).decode("utf-8", errors="ignore")
     if not texto:
         return 0.0
@@ -153,6 +175,7 @@ def detectar_plncg26(data: bytes) -> float:
         if c.isalpha() or c.isdigit() or c in {" ", "\n"} or c in puntuacion_valida:
             buenos += 1
 
+    # Cuanto mayor sea la proporción de válidos, más probable es que sea PLNCG26.
     probabilidad = buenos / min(len(data), 2000)
     if probabilidad > 0.6:
         probabilidad = min(1.0, probabilidad + 0.2)
@@ -161,6 +184,7 @@ def detectar_plncg26(data: bytes) -> float:
 
 
 def leer_fichero(fichero: str) -> bytes:
+    # Intentamos leer el fichero; si no existe, avisamos y salimos.
     try:
         return Path(fichero).read_bytes()
     except FileNotFoundError:
