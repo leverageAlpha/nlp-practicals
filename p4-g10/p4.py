@@ -1,314 +1,225 @@
 from __future__ import annotations
 
-import argparse
+import html
 import re
 import textwrap
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
-from math import log, sqrt
+from functools import lru_cache
+from math import log
 from pathlib import Path
 
+import spacy
 from bs4 import BeautifulSoup
-from textual import on
-from textual.app import App, ComposeResult
-from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, Footer, Header, Input, RichLog, Static
 
 HTML_PATH = Path(__file__).with_name("quijote.htm")
+# Numero de resultados que devolvemos si el usuario no indica otro limite.
 DEFAULT_LIMIT = 5
-TOKEN_PATTERN = re.compile(r"\w+", re.UNICODE)
 
 
 @dataclass(slots=True)
-class PassageMatch:
-    paragraph_number: int
+class Chunk:
+    kind: str
+    chapter: int
+    title: str
     text: str
-    score: float
+    terms: list[str]
+    paragraph: int | None = None
+    sentence: int | None = None
+    weights: dict[str, float] | None = None
 
 
-@dataclass(slots=True)
-class IndexedPassage:
-    paragraph_number: int
-    text: str
-    normalized_text: str
-    weights: dict[str, float]
-    vector_norm: float
+def clean_text(text: str) -> str:
+    text = html.unescape(text)
+    if "\u00c3" in text or "\u00e2" in text:
+        try:
+            text = text.encode("latin-1").decode("utf-8")
+        except UnicodeError:
+            pass
+    return re.sub(r"\s+", " ", text).strip()
 
 
-@dataclass(slots=True)
-class TfidfIndex:
-    passages: list[IndexedPassage]
-    idf: dict[str, float]
+def normalize(text: str) -> str:
+    text = clean_text(text).casefold()
+    text = unicodedata.normalize("NFD", text)
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    return re.sub(r"\s+", " ", text).strip()
 
 
-def normalize_text(text: str) -> str:
-    decomposed = unicodedata.normalize("NFD", text.casefold())
-    without_marks = "".join(char for char in decomposed if not unicodedata.combining(char))
-    return re.sub(r"\s+", " ", without_marks).strip()
+@lru_cache(maxsize=1)
+def get_nlp() -> spacy.Language:
+    return spacy.load("es_core_news_lg", disable=["ner"])
 
 
-def tokenize(text: str) -> list[str]:
-    return [token for token in TOKEN_PATTERN.findall(normalize_text(text)) if len(token) > 1]
+def get_terms(span: spacy.tokens.Doc | spacy.tokens.Span) -> list[str]:
+    terms = []
+    for token in span:
+        if token.is_space or token.is_punct or token.is_stop:
+            continue
+        # Usamos el lema para juntar variantes como "molino" y "molinos".
+        term = normalize(token.lemma_ or token.text)
+        if len(term) <= 1 or not any(char.isalpha() for char in term):
+            continue
+        terms.append(term)
+    return terms
 
 
-def load_paragraphs(html_path: Path = HTML_PATH) -> list[str]:
-    with html_path.open("r", encoding="utf-8") as html_file:
-        soup = BeautifulSoup(html_file.read(), "html.parser")
+def load_chunks(path: Path = HTML_PATH) -> list[Chunk]:
+    with path.open("r", encoding="utf-8", errors="ignore") as file:
+        soup = BeautifulSoup(file.read(), "html.parser")
 
-    paragraphs: list[str] = []
-    for paragraph in soup.find_all("p"):
-        text = paragraph.get_text(" ", strip=True)
-        text = re.sub(r"\s+", " ", text).strip()
-        if text:
-            paragraphs.append(text)
+    paragraphs = []
+    chapter = 0
+    title = "Inicio"
+    paragraph_number = 0
 
-    return paragraphs
-
-
-def build_tfidf_index(paragraphs: list[str]) -> TfidfIndex:
-    tokenized_paragraphs = [tokenize(paragraph) for paragraph in paragraphs]
-    document_frequency: Counter[str] = Counter()
-
-    for tokens in tokenized_paragraphs:
-        document_frequency.update(set(tokens))
-
-    total_documents = len(paragraphs)
-    idf = {
-        term: log((1 + total_documents) / (1 + frequency)) + 1
-        for term, frequency in document_frequency.items()
-    }
-
-    passages: list[IndexedPassage] = []
-    for paragraph_number, (paragraph, tokens) in enumerate(zip(paragraphs, tokenized_paragraphs), start=1):
-        term_frequency = Counter(tokens)
-        token_count = sum(term_frequency.values()) or 1
-        weights = {
-            term: (frequency / token_count) * idf[term]
-            for term, frequency in term_frequency.items()
-        }
-        vector_norm = sqrt(sum(weight * weight for weight in weights.values()))
-        passages.append(
-            IndexedPassage(
-                paragraph_number=paragraph_number,
-                text=paragraph,
-                normalized_text=normalize_text(paragraph),
-                weights=weights,
-                vector_norm=vector_norm,
-            )
-        )
-
-    return TfidfIndex(passages=passages, idf=idf)
-
-
-def lexical_fallback(query: str, index: TfidfIndex, limit: int) -> list[PassageMatch]:
-    normalized_query = normalize_text(query)
-    if not normalized_query:
-        return []
-
-    query_terms = [term for term in normalized_query.split() if len(term) > 1]
-    matches: list[PassageMatch] = []
-
-    for passage in index.passages:
-        has_exact_match = normalized_query in passage.normalized_text
-
-        if has_exact_match:
-            score = 1.0 + passage.normalized_text.count(normalized_query)
-        else:
-            if not query_terms or not all(term in passage.normalized_text for term in query_terms):
-                continue
-            score = float(sum(passage.normalized_text.count(term) for term in query_terms))
-
-        matches.append(PassageMatch(passage.paragraph_number, passage.text, score))
-
-    matches.sort(key=lambda match: (-match.score, match.paragraph_number))
-    return matches[:limit]
-
-
-def search_passages(query: str, index: TfidfIndex, limit: int = DEFAULT_LIMIT) -> list[PassageMatch]:
-    normalized_query = normalize_text(query)
-    if not normalized_query:
-        return []
-
-    query_terms = [term for term in tokenize(query) if term in index.idf]
-    if not query_terms:
-        return lexical_fallback(query, index, limit)
-
-    query_frequency = Counter(query_terms)
-    query_length = sum(query_frequency.values()) or 1
-    query_weights = {
-        term: (frequency / query_length) * index.idf[term]
-        for term, frequency in query_frequency.items()
-    }
-    query_norm = sqrt(sum(weight * weight for weight in query_weights.values()))
-
-    if query_norm == 0:
-        return lexical_fallback(query, index, limit)
-
-    matches: list[PassageMatch] = []
-    for passage in index.passages:
-        shared_terms = query_weights.keys() & passage.weights.keys()
-        if not shared_terms or passage.vector_norm == 0:
+    for element in soup.find_all(["h2", "h3", "p"]):
+        if element.name in {"h2", "h3"}:
+            title = clean_text(element.get_text(" ", strip=True))
+            chapter += 1
             continue
 
-        dot_product = sum(query_weights[term] * passage.weights[term] for term in shared_terms)
-        score = dot_product / (query_norm * passage.vector_norm)
+        text = clean_text(element.get_text(" ", strip=True))
+        if not text:
+            continue
+        paragraph_number += 1
+        paragraphs.append((chapter, title, paragraph_number, text))
 
-        # Pequeno bonus a la coincidencia literal para desempatar resultados cercanos.
-        if normalized_query in passage.normalized_text:
-            score += 0.15
+    # Procesamos todos los parrafos de una vez con spaCy para no ir uno por uno.
+    docs = list(get_nlp().pipe(text for _, _, _, text in paragraphs))
+    chunks: list[Chunk] = []
+    chapter_parts: list[str] = []
+    chapter_terms: list[str] = []
+    current_chapter: int | None = None
+    current_title = ""
 
-        matches.append(PassageMatch(passage.paragraph_number, passage.text, score))
-
-    if not matches:
-        return lexical_fallback(query, index, limit)
-
-    matches.sort(key=lambda match: (-match.score, match.paragraph_number))
-    return matches[:limit]
-
-
-def format_terminal_results(query: str, matches: list[PassageMatch]) -> str:
-    if not query.strip():
-        return "Escribe una consulta no vacia."
-
-    if not matches:
-        return f'No se han encontrado pasajes para "{query}".'
-
-    blocks = [f'Se han encontrado {len(matches)} pasajes para "{query}":']
-    for match in matches:
-        blocks.append(
-            "\n".join(
-                [
-                    f"[Parrafo {match.paragraph_number}]",
-                    textwrap.fill(match.text, width=100),
-                ]
+    def save_chapter() -> None:
+        if current_chapter is None or not chapter_parts:
+            return
+        chunks.append(
+            Chunk(
+                kind="capitulo",
+                chapter=current_chapter,
+                title=current_title,
+                text=" ".join(chapter_parts),
+                terms=chapter_terms.copy(),
             )
         )
 
-    return "\n\n".join(blocks)
+    for (chapter, title, paragraph_number, text), doc in zip(paragraphs, docs):
+        if current_chapter is None:
+            current_chapter = chapter
+            current_title = title
 
+        if chapter != current_chapter:
+            save_chapter()
+            current_chapter = chapter
+            current_title = title
+            chapter_parts = []
+            chapter_terms = []
 
-class QuijoteSearchApp(App[None]):
-    TITLE = "Buscador de Pasajes"
-    SUB_TITLE = "Don Quijote de la Mancha"
-    CSS = """
-    Screen {
-        layout: vertical;
-    }
+        paragraph_terms = get_terms(doc)
+        chapter_parts.append(text)
+        chapter_terms.extend(paragraph_terms)
 
-    #body {
-        height: 1fr;
-        padding: 1 2;
-    }
-
-    #intro {
-        margin-bottom: 1;
-    }
-
-    #controls {
-        height: auto;
-        margin-bottom: 1;
-    }
-
-    #query {
-        width: 1fr;
-        margin-right: 1;
-    }
-
-    Button {
-        margin-right: 1;
-    }
-
-    #results {
-        height: 1fr;
-        border: round $accent;
-        padding: 1;
-    }
-    """
-
-    def __init__(self, index: TfidfIndex, limit: int = DEFAULT_LIMIT) -> None:
-        super().__init__()
-        self.index = index
-        self.limit = limit
-
-    def compose(self) -> ComposeResult:
-        yield Header()
-        with Vertical(id="body"):
-            yield Static(
-                "Escribe una frase o varias palabras para localizar pasajes del Quijote con ranking TF-IDF. "
-                "Pulsa Enter para buscar.",
-                id="intro",
+        if paragraph_terms:
+            chunks.append(
+                Chunk(
+                    kind="parrafo",
+                    chapter=chapter,
+                    title=title,
+                    text=text,
+                    terms=paragraph_terms,
+                    paragraph=paragraph_number,
+                )
             )
-            with Horizontal(id="controls"):
-                yield Input(placeholder="Ej. insula Barataria", id="query")
-                yield Button("Buscar", id="search", variant="primary")
-                yield Button("Limpiar", id="clear")
-            yield RichLog(id="results", wrap=True, markup=False, highlight=False)
-        yield Footer()
 
-    def on_mount(self) -> None:
-        self.query_one(Input).focus()
-        results = self.query_one(RichLog)
-        results.write("Buscador listo. Introduce una consulta.")
+        sentence_number = 0
+        for sentence in doc.sents:
+            sentence_terms = get_terms(sentence)
+            if not sentence_terms:
+                continue
+            sentence_number += 1
+            chunks.append(
+                Chunk(
+                    kind="frase",
+                    chapter=chapter,
+                    title=title,
+                    text=clean_text(sentence.text),
+                    terms=sentence_terms,
+                    paragraph=paragraph_number,
+                    sentence=sentence_number,
+                )
+            )
 
-    @on(Input.Submitted, "#query")
-    def search_from_input(self, event: Input.Submitted) -> None:
-        self.run_search(event.value)
-
-    @on(Button.Pressed, "#search")
-    def search_from_button(self) -> None:
-        query = self.query_one("#query", Input).value
-        self.run_search(query)
-
-    @on(Button.Pressed, "#clear")
-    def clear_results(self) -> None:
-        self.query_one("#query", Input).value = ""
-        results = self.query_one(RichLog)
-        results.clear()
-        results.write("Resultados limpiados.")
-        self.query_one(Input).focus()
-
-    def run_search(self, query: str) -> None:
-        results = self.query_one(RichLog)
-        results.clear()
-
-        matches = search_passages(query, self.index, limit=self.limit)
-        report = format_terminal_results(query, matches)
-        for line in report.splitlines():
-            results.write(line)
+    save_chapter()
+    return chunks
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Buscador de pasajes de Don Quijote de la Mancha con interfaz Textual."
-    )
-    parser.add_argument(
-        "query",
-        nargs="?",
-        help="Consulta opcional. Si se indica, devuelve resultados por stdout sin abrir la interfaz.",
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=DEFAULT_LIMIT,
-        help=f"Numero maximo de pasajes devueltos. Por defecto: {DEFAULT_LIMIT}.",
-    )
-    return parser.parse_args()
+def build_index(chunks: list[Chunk]) -> tuple[list[Chunk], dict[str, float]]:
+    df = Counter()
+    for chunk in chunks:
+        df.update(set(chunk.terms))
+
+    total = len(chunks) or 1
+    idf = {term: log((1 + total) / (1 + freq)) + 1 for term, freq in df.items()}
+
+    for chunk in chunks:
+        tf = Counter(chunk.terms)
+        size = sum(tf.values()) or 1
+        # TF-IDF da mas peso a terminos frecuentes en el chunk pero raros en el corpus.
+        chunk.weights = {term: (freq / size) * idf[term] for term, freq in tf.items()}
+
+    return chunks, idf
 
 
-def main() -> None:
-    args = parse_args()
-    paragraphs = load_paragraphs()
-    index = build_tfidf_index(paragraphs)
-    limit = max(1, args.limit)
+def search(query: str, chunks: list[Chunk], idf: dict[str, float], limit: int) -> list[tuple[float, Chunk]]:
+    query_terms = [term for term in get_terms(get_nlp()(query)) if term in idf]
+    if not query_terms:
+        return []
 
-    if args.query:
-        matches = search_passages(args.query, index, limit=limit)
-        print(format_terminal_results(args.query, matches))
-        return
+    tf = Counter(query_terms)
+    size = sum(tf.values()) or 1
+    query_weights = {term: (freq / size) * idf[term] for term, freq in tf.items()}
 
-    QuijoteSearchApp(index=index, limit=limit).run()
+    results = []
+    for chunk in chunks:
+        if not chunk.weights:
+            continue
+
+        common = query_weights.keys() & chunk.weights.keys()
+        if not common:
+            continue
+
+        # Sumamos los pesos TF-IDF compartidos entre la consulta y el chunk.
+        score = sum(query_weights[term] * chunk.weights[term] for term in common)
+        results.append((score, chunk))
+
+    results.sort(key=lambda item: (-item[0], item[1].chapter, item[1].paragraph or 0))
+    return results[:limit]
 
 
-if __name__ == "__main__":
-    main()
+def format_results(query: str, results: list[tuple[float, Chunk]]) -> str:
+    if not query.strip():
+        return "Escribe una consulta no vacia."
+    if not results:
+        return f'No se han encontrado resultados para "{query}".'
+
+    lines = [f'Resultados para "{query}":']
+    for score, chunk in results:
+        label = [chunk.kind.upper(), f"Cap. {chunk.chapter}"]
+        if chunk.paragraph is not None:
+            label.append(f"Parr. {chunk.paragraph}")
+        if chunk.sentence is not None:
+            label.append(f"Frase {chunk.sentence}")
+        lines.append(f"\n[{' | '.join(label)}] {chunk.title} | score={score:.3f}")
+        lines.append(textwrap.shorten(chunk.text, width=220, placeholder="..."))
+    return "\n".join(lines)
+
+
+def run_search(query: str, limit: int = DEFAULT_LIMIT) -> str:
+    chunks = load_chunks()
+    chunks, idf = build_index(chunks)
+    results = search(query, chunks, idf, max(1, limit))
+    return format_results(query, results)
