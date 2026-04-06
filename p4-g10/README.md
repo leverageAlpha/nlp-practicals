@@ -15,15 +15,6 @@ Aplicacion de information retrieval sobre el Quijote con TUI interactiva en Text
 3. **Busqueda hibrida**: combinacion de ranking clasico y similitud semantica.
 4. **RAG**: respuesta generada por LLM a partir del contexto recuperado.
 
-## Requisitos cubiertos
-
-- `README.md` en la raiz del proyecto.
-- Ejecutable con `uv run fdi-pln-2610-p4`.
-- Wheel esperado: `fdi_pln_2610_p4-1.0-py3-none-any.whl`.
-- Corpus incluido en el paquete, pero no los modelos de IA.
-- Preprocesado, indices y embeddings regenerables desde codigo.
-- TUI interactiva con resultados puntuados y panel de actividad.
-
 ## Instalacion
 
 ```bash
@@ -47,7 +38,6 @@ Ese comando abre directamente la TUI.
 - Ajusta el limite de resultados.
 - Pulsa `Enter` o el boton `Buscar`.
 - Selecciona una fila para ver el chunk completo en el panel derecho.
-- El panel `ACTIVIDAD` muestra el estado de cada fase: carga, lematizacion, embeddings, recuperacion y generacion del modelo.
 
 
 ## Configuracion
