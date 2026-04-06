@@ -253,7 +253,5 @@ def load_and_process(
             )
         )
 
-    logger.info(
-        f"Creados {len(all_chunks)} chunks (size={chunk_size}, overlap={overlap})"
-    )
+    logger.info(f"Creados {len(all_chunks)} chunks (size={chunk_size}, overlap={overlap})")
     return all_chunks

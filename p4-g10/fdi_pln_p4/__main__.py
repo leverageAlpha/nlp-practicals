@@ -1,8 +1,6 @@
-from .cli import app
+"""Punto de entrada principal de la aplicación."""
 
-
-def main() -> None:
-    app()
+from .cli import main
 
 
 if __name__ == "__main__":

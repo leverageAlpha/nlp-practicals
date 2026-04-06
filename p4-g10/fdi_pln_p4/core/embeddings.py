@@ -45,7 +45,7 @@ class EmbeddingModel:
 
     @staticmethod
     def _load_model() -> spacy.Language:
-        """Carga un modelo spaCy con vectores."""
+        """Carga modelo spaCy con vectores."""
         disable = ["parser", "ner", "tagger", "lemmatizer", "morphologizer"]
         for model_name in ("es_core_news_lg", "es_core_news_md"):
             try:
@@ -61,7 +61,7 @@ class EmbeddingModel:
         )
 
     def get_embedding(self, text: str) -> np.ndarray:
-        """Obtiene el embedding agregado para un texto."""
+        """Obtiene embedding agregado para un texto."""
         doc = self.model(text)
 
         vectors = []
@@ -75,7 +75,7 @@ class EmbeddingModel:
         return np.sum(vectors, axis=0)
 
     def get_query_embedding(self, query: str) -> np.ndarray:
-        """Obtiene el embedding para una consulta."""
+        """Obtiene embedding para una query."""
         return self.get_embedding(query)
 
 
@@ -102,9 +102,7 @@ class EmbeddingIndex:
         if self.cache_dir:
             cache_file = self.cache_dir / "embeddings_cache.json"
             cache_signature = self._get_cache_signature()
-            if cache_file.exists() and self._load_from_cache(
-                cache_file, cache_signature
-            ):
+            if cache_file.exists() and self._load_from_cache(cache_file, cache_signature):
                 return
 
         self._build_embeddings()
@@ -127,7 +125,7 @@ class EmbeddingIndex:
         logger.info(f"Embeddings construidos: {len(self.embeddings)} chunks")
 
     def _get_cache_signature(self) -> str:
-        """Calcula una firma del estado actual de los chunks."""
+        """Calcula una firma simple del estado actual de los chunks."""
         digest = hashlib.sha256()
         digest.update(str(CACHE_VERSION).encode("utf-8"))
         digest.update(str(self.model.vector_size).encode("utf-8"))
@@ -149,9 +147,7 @@ class EmbeddingIndex:
                 payload = json.load(file)
 
             if not isinstance(payload, dict) or "embeddings" not in payload:
-                logger.info(
-                    "Cache de embeddings antiguo o incompatible. Regenerando..."
-                )
+                logger.info("Cache de embeddings antiguo o incompatible. Regenerando...")
                 return False
 
             if payload.get("signature") != expected_signature:
@@ -182,9 +178,7 @@ class EmbeddingIndex:
                 )
                 for index, chunk in enumerate(missing_chunks):
                     if index % 100 == 0:
-                        logger.debug(
-                            f"Regenerando embedding {index}/{len(missing_chunks)}"
-                        )
+                        logger.debug(f"Regenerando embedding {index}/{len(missing_chunks)}")
                     emb = self.model.get_embedding(chunk.text)
                     self.embeddings[chunk.chunk_id] = emb
                     chunk.embedding = emb.tolist()
@@ -206,8 +200,7 @@ class EmbeddingIndex:
                 "signature": self._get_cache_signature(),
                 "vector_size": self.model.vector_size,
                 "embeddings": {
-                    chunk_id: embedding.tolist()
-                    for chunk_id, embedding in self.embeddings.items()
+                    chunk_id: embedding.tolist() for chunk_id, embedding in self.embeddings.items()
                 },
             }
             with cache_file.open("w") as file:

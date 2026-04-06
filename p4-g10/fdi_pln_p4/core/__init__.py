@@ -1,18 +1,18 @@
-from .common import DEFAULT_LIMIT, SearchMethod
-from .embeddings import EmbeddingIndex, EmbeddingModel
+"""Módulo core."""
+
+from .preprocessing import Chunk, load_and_process, get_nlp
 from .indexing import TFIDFIndex
-from .preprocessing import Chunk, load_and_process
+from .embeddings import EmbeddingIndex, EmbeddingModel
 from .retriever import Retriever
-from .search import run_search
+from .rag import RAGEngine
 
 __all__ = [
     "Chunk",
-    "DEFAULT_LIMIT",
+    "load_and_process",
+    "get_nlp",
+    "TFIDFIndex",
     "EmbeddingIndex",
     "EmbeddingModel",
     "Retriever",
-    "SearchMethod",
-    "TFIDFIndex",
-    "load_and_process",
-    "run_search",
+    "RAGEngine",
 ]

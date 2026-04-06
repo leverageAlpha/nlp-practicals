@@ -1,77 +1,114 @@
-# Practica 4 - Equipo 10
+# Buscador Inteligente del Quijote - Práctica 4
 
-## Estado de esta parte
+**Versión**: 1.0  
+**Equipo**: 10  
+**Integrantes**: completar con nombres y correos
 
-Esta version 3/4 deja preparada la practica con:
+## Descripción
 
-- empaquetado y wheel
-- preprocesado en chunks con overlap
-- busqueda clasica por lemas y TF-IDF
-- busqueda semantica con embeddings de spaCy
-- busqueda hibrida combinando ambos metodos
+Aplicación de **information retrieval** sobre el Quijote en modo **TUI interactivo** (Textual), con tres estrategias:
 
-La interfaz sigue siendo una CLI sencilla para mantener esta entrega intermedia clara y facil de subir.
+1. **Búsqueda clásica**: lematización + stopwords + ranking TF-IDF.
+2. **Búsqueda semántica**: similitud por embeddings.
+3. **RAG (opcional)**: respuesta generada por LLM usando contexto recuperado.
 
-## Estructura
+## Requisitos técnicos cubiertos
 
-```text
-p4-g10/
-|-- fdi_pln_p4/
-|   |-- config/
-|   |   `-- __init__.py
-|   |-- core/
-|   |   |-- __init__.py
-|   |   |-- common.py
-|   |   |-- embeddings.py
-|   |   |-- indexing.py
-|   |   |-- preprocessing.py
-|   |   |-- retriever.py
-|   |   `-- search.py
-|   |-- data/
-|   |   `-- quijote.htm
-|   |-- __init__.py
-|   |-- __main__.py
-|   `-- cli.py
-|-- MANIFEST.in
-|-- README.md
-|-- build-distribution.sh
-|-- p4.py
-|-- p4_cli.py
-`-- pyproject.toml
+- `README.md` en la raíz.
+- Ejecutable con `uv run fdi-pln-26-10-p4`.
+- Formato compatible con `uv format --check`.
+- Funciona en Linux.
+- Incluye datos del corpus (`quijote.htm`), pero no modelos de IA.
+- Preprocesado e índices regenerables desde código.
+- Wheel de entrega con formato: `fdi_pln_26_10_p4-1.0-py3-none-any.whl`.
+
+## Instalación
+
+```bash
+pip install uv
+uv sync
 ```
 
-## Ejecucion
+Descarga de recursos NLP (solo la primera vez):
+
+```bash
+uv run python -m spacy download es_core_news_lg
+uv run python -c "import nltk; nltk.download('stopwords')"
+```
+
+## Ejecución
 
 ```bash
 uv run fdi-pln-26-10-p4
 ```
 
-Tambien se puede usar en modo directo:
+Ese comando abre directamente la TUI.
+
+## Uso de la TUI
+
+- Escribe consulta en el campo principal.
+- Selecciona modo: `classic`, `semantic`, `hybrid`, `rag`.
+- Ajusta límite de resultados.
+- Pulsa `Enter` o botón `Buscar`.
+- Selecciona una fila para ver detalle completo en el panel derecho.
+
+Atajos:
+
+- `F5`: buscar
+- `Ctrl+L`: limpiar
+- `Ctrl+K`: foco en consulta
+- `q` o `Ctrl+C`: salir
+
+## Configuración simple
+
+La configuración se hace con variables de entorno (`.env` opcional en raíz):
 
 ```bash
-uv run fdi-pln-26-10-p4 search "molinos de viento" --method hybrid
+QUIJOTE_DATA_DIR=data
+QUIJOTE_HTML_PATH=fdi_pln_p4/data/quijote.htm
+QUIJOTE_CHUNK_SIZE=300
+QUIJOTE_CHUNK_OVERLAP=50
+QUIJOTE_RAG_ENABLED=true
+QUIJOTE_RAG_MODEL=llama3
+QUIJOTE_OLLAMA_HOST=http://localhost:11434
+QUIJOTE_RAG_MAX_CONTEXT=4000
+QUIJOTE_LOG_LEVEL=INFO
 ```
 
-## Construccion de la wheel
+## Estructura
+
+```text
+fdi_pln_p4/
+├── fdi_pln_p4/
+│   ├── core/
+│   │   ├── preprocessing.py
+│   │   ├── indexing.py
+│   │   ├── embeddings.py
+│   │   ├── retriever.py
+│   │   └── rag.py
+│   ├── ui/
+│   │   └── tui.py
+│   ├── config/
+│   │   └── __init__.py
+│   ├── data/
+│   │   └── quijote.htm
+│   ├── cli.py
+│   └── __main__.py
+├── pyproject.toml
+└── README.md
+```
+
+## Build de wheel
 
 ```bash
 uv build --wheel
 ```
 
-Wheel esperada:
+Resultado esperado:
 
 - `dist/fdi_pln_26_10_p4-1.0-py3-none-any.whl`
 
-## Requisitos previos
+## Notas
 
-Hace falta instalar un modelo de spaCy en espanol. Para la parte semantica se necesita uno con vectores:
-
-```bash
-uv run python -m spacy download es_core_news_lg
-```
-
-Si solo se quiere usar la busqueda clasica, tambien sirve:
-
-```bash
-uv run python -m spacy download es_core_news_sm
-```
+- Si no hay modelo spaCy en español instalado, la búsqueda no podrá arrancar.
+- Si `ollama` no está disponible, la aplicación sigue funcionando sin RAG.

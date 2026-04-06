@@ -1,18 +1,19 @@
+"""Punto de entrada de la aplicacion.
+
+La ejecucion principal abre directamente la TUI.
+"""
+
 from __future__ import annotations
 
 import sys
 
-import typer
 from loguru import logger
 
 from .config import settings
-from .core.common import DEFAULT_LIMIT, SearchMethod
-
-app = typer.Typer(
-    help="CLI del buscador del Quijote (version 3/4).",
-    invoke_without_command=True,
-    add_completion=False,
-)
+from .core.preprocessing import load_and_process
+from .core.rag import RAGEngine
+from .core.retriever import Retriever
+from .ui import run_tui
 
 
 def _configure_logging() -> None:
@@ -27,57 +28,42 @@ def _configure_logging() -> None:
     )
 
 
-def run_interactive(limit: int, method: SearchMethod) -> None:
-    from .core.search import run_search
+def _build_runtime() -> tuple[Retriever, RAGEngine | None]:
+    html_path = settings.resolve_html_path()
 
-    typer.echo("Escribe una consulta. Pulsa Enter vacio para salir.")
-    while True:
-        query = typer.prompt("Consulta", default="", show_default=False).strip()
-        if not query:
-            typer.echo("Saliendo.")
-            break
-        typer.echo(run_search(query, limit=max(1, limit), method=method))
-        typer.echo("")
+    chunks = load_and_process(
+        html_path,
+        chunk_size=settings.chunk_size,
+        overlap=settings.chunk_overlap,
+    )
+
+    retriever = Retriever(
+        chunks,
+        embedding_cache_dir=settings.data_dir,
+    )
+    logger.info("Indice semantico en modo perezoso: se cargara al primer uso.")
+
+    rag_engine: RAGEngine | None = None
+    if settings.rag_enabled:
+        rag_engine = RAGEngine(
+            model=settings.rag_model,
+            ollama_host=settings.ollama_host,
+            max_context_chars=settings.rag_max_context,
+        )
+
+    return retriever, rag_engine
 
 
-@app.callback()
-def main(
-    ctx: typer.Context,
-    limit: int = typer.Option(
-        DEFAULT_LIMIT, "--limit", "-l", help="Numero maximo de resultados."
-    ),
-    method: SearchMethod = typer.Option(
-        SearchMethod.TFIDF,
-        "--method",
-        "-m",
-        help="Metodo de busqueda disponible en esta version.",
-        case_sensitive=False,
-    ),
-) -> None:
+def main() -> None:
+    """Arranca la aplicacion en modo TUI."""
     _configure_logging()
-    if ctx.invoked_subcommand is None:
-        run_interactive(limit, method)
-
-
-@app.command()
-def search(
-    query: str = typer.Argument(..., help="Consulta a buscar."),
-    limit: int = typer.Option(
-        DEFAULT_LIMIT, "--limit", "-l", help="Numero maximo de resultados."
-    ),
-    method: SearchMethod = typer.Option(
-        SearchMethod.TFIDF,
-        "--method",
-        "-m",
-        help="Metodo de busqueda disponible en esta version.",
-        case_sensitive=False,
-    ),
-) -> None:
-    from .core.search import run_search
-
-    _configure_logging()
-    typer.echo(run_search(query, limit=max(1, limit), method=method))
+    try:
+        retriever, rag_engine = _build_runtime()
+        run_tui(retriever, rag_engine)
+    except Exception as exc:  # pragma: no cover
+        logger.error(str(exc))
+        raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":
-    app()
+    main()

@@ -36,9 +36,7 @@ class TFIDFIndex:
             df.update(set(chunk.terms))  # Conjunto para contar por chunk
 
         total_docs = len(self.chunks) or 1
-        self.idf = {
-            term: log((1 + total_docs) / (1 + freq)) + 1 for term, freq in df.items()
-        }
+        self.idf = {term: log((1 + total_docs) / (1 + freq)) + 1 for term, freq in df.items()}
 
         # Calcular TF-IDF para cada chunk
         for chunk in self.chunks:
@@ -50,9 +48,7 @@ class TFIDFIndex:
             total_terms = sum(tf.values()) or 1
 
             # TF-IDF = (TF) * (IDF)
-            weights = {
-                term: (freq / total_terms) * self.idf[term] for term, freq in tf.items()
-            }
+            weights = {term: (freq / total_terms) * self.idf[term] for term, freq in tf.items()}
 
             chunk.weights = weights
             self.chunk_index[chunk.chunk_id] = chunk
@@ -75,8 +71,5 @@ class TFIDFIndex:
         tf = Counter(terms)
         total_terms = sum(tf.values()) or 1
 
-        weights = {
-            term: (freq / total_terms) * self.idf.get(term, 0)
-            for term, freq in tf.items()
-        }
+        weights = {term: (freq / total_terms) * self.idf.get(term, 0) for term, freq in tf.items()}
         return weights

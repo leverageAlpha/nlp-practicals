@@ -5,21 +5,54 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fdi-pln-26-10-p4"
 version = "1.0"
-description = "Buscador del Quijote para la practica 4"
+description = "Buscador inteligente del Quijote con búsqueda clásica, semántica y RAG"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.9"
+license = "MIT"
+authors = [
+    { name = "Equipo 10" }
+]
+keywords = [
+    "nlp",
+    "information-retrieval",
+    "quijote",
+    "embeddings",
+    "rag",
+    "search",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Education",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Education",
+    "Topic :: Text Processing :: Linguistic",
+]
+
 dependencies = [
-    "beautifulsoup4>=4.12.2",
-    "loguru>=0.7.2",
+    "textual>=0.45.1",
     "nltk>=3.8.1",
+    "spacy>=3.7.2",
+    "beautifulsoup4>=4.12.2",
     "numpy>=1.24.3",
     "python-dotenv>=1.0.0",
-    "spacy>=3.7.2",
-    "typer>=0.12.0",
+    "loguru>=0.7.2",
+    "ollama>=0.4.7",
+    "es-core-news-lg",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.5.0",
 ]
 
 [project.scripts]
-fdi-pln-26-10-p4 = "fdi_pln_p4.__main__:main"
+fdi-pln-26-10-p4 = "fdi_pln_p4.cli:main"
 
 [tool.setuptools]
 include-package-data = true
@@ -29,3 +62,14 @@ include = ["fdi_pln_p4*"]
 
 [tool.setuptools.package-data]
 fdi_pln_p4 = ["data/*.htm"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.black]
+line-length = 100
+target-version = ["py39", "py310", "py311"]
+
+[tool.uv.sources]
+es-core-news-lg = { url = "https://github.com/explosion/spacy-models/releases/download/es_core_news_lg-3.8.0/es_core_news_lg-3.8.0-py3-none-any.whl" }
