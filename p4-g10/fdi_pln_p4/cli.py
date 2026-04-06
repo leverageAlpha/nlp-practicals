@@ -1,14 +1,30 @@
 from __future__ import annotations
 
-import typer
+import sys
 
+import typer
+from loguru import logger
+
+from .config import settings
 from .core.common import DEFAULT_LIMIT, SearchMethod
 
 app = typer.Typer(
-    help="CLI del buscador del Quijote (version 2/4).",
+    help="CLI del buscador del Quijote (version 3/4).",
     invoke_without_command=True,
     add_completion=False,
 )
+
+
+def _configure_logging() -> None:
+    logger.remove()
+    logger.add(
+        sys.stderr,
+        level=settings.log_level,
+        format=(
+            "<level>{level: <8}</level> | <cyan>{name}</cyan>:"
+            "<cyan>{function}</cyan> - <level>{message}</level>"
+        ),
+    )
 
 
 def run_interactive(limit: int, method: SearchMethod) -> None:
@@ -38,6 +54,7 @@ def main(
         case_sensitive=False,
     ),
 ) -> None:
+    _configure_logging()
     if ctx.invoked_subcommand is None:
         run_interactive(limit, method)
 
@@ -58,6 +75,7 @@ def search(
 ) -> None:
     from .core.search import run_search
 
+    _configure_logging()
     typer.echo(run_search(query, limit=max(1, limit), method=method))
 
 

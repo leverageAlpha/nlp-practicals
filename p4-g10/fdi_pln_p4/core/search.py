@@ -5,64 +5,36 @@ from functools import lru_cache
 
 from ..config import settings
 from .common import DEFAULT_LIMIT, SearchMethod
-from .indexing import TFIDFIndex
-from .preprocessing import Chunk, get_nlp, get_terms, load_and_process
+from .preprocessing import Chunk, load_and_process
+from .retriever import Retriever
 
 
 @lru_cache(maxsize=1)
-def get_search_data() -> tuple[tuple[Chunk, ...], TFIDFIndex]:
+def get_search_runtime() -> tuple[tuple[Chunk, ...], Retriever]:
     chunks = load_and_process(
         settings.resolve_html_path(),
         chunk_size=settings.chunk_size,
         overlap=settings.chunk_overlap,
     )
-    index = TFIDFIndex(chunks)
-    return tuple(chunks), index
-
-
-def search_tfidf(
-    query: str,
-    chunks: tuple[Chunk, ...],
-    index: TFIDFIndex,
-    limit: int,
-) -> list[tuple[float, Chunk]]:
-    query_terms = get_terms(get_nlp()(query))
-    if not query_terms:
-        return []
-
-    query_weights = index.get_chunk_weights(query_terms)
-    results: list[tuple[float, Chunk]] = []
-
-    for chunk in chunks:
-        if not chunk.weights:
-            continue
-
-        common_terms = set(query_weights) & set(chunk.weights)
-        if not common_terms:
-            continue
-
-        score = sum(query_weights[term] * chunk.weights[term] for term in common_terms)
-        results.append((score, chunk))
-
-    results.sort(
-        key=lambda item: (
-            -item[0],
-            item[1].chapter,
-            item[1].paragraph_num or 0,
-        )
+    retriever = Retriever(
+        chunks,
+        embedding_cache_dir=settings.data_dir,
     )
-    return results[:limit]
+    return tuple(chunks), retriever
 
 
 def search(
     query: str,
-    chunks: tuple[Chunk, ...],
-    index: TFIDFIndex,
+    retriever: Retriever,
     limit: int,
     method: SearchMethod = SearchMethod.TFIDF,
 ) -> list[tuple[float, Chunk]]:
     if method == SearchMethod.TFIDF:
-        return search_tfidf(query, chunks, index, limit)
+        return retriever.retrieve_classic(query, limit=limit)
+    if method == SearchMethod.SEMANTIC:
+        return retriever.retrieve_semantic(query, limit=limit)
+    if method == SearchMethod.HYBRID:
+        return retriever.retrieve_hybrid(query, limit=limit)
     return []
 
 
@@ -106,6 +78,10 @@ def run_search(
     if not query.strip():
         return format_results(query, [], method)
 
-    chunks, index = get_search_data()
-    results = search(query, chunks, index, max(1, limit), method=method)
+    try:
+        _, retriever = get_search_runtime()
+        results = search(query, retriever, max(1, limit), method=method)
+    except RuntimeError as exc:
+        return str(exc)
+
     return format_results(query, results, method)

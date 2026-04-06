@@ -7,3 +7,5 @@ DEFAULT_LIMIT = 5
 
 class SearchMethod(StrEnum):
     TFIDF = "tfidf"
+    SEMANTIC = "semantic"
+    HYBRID = "hybrid"
