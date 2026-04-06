@@ -1,65 +1,58 @@
-# Buscador Inteligente del Quijote - Práctica 4
+# Buscador Inteligente del Quijote - Practica 4
 
-**Versión**: 1.0  
+**Version**: 1.0  
 **Equipo**: 10  
 **Integrantes**:
 - Daniel Coleto Quereda - dacoleto@ucm.es
 - Alvaro Enol Alonso - alvaroea@ucm.es
 
-## Descripción
+## Descripcion
 
-Aplicación de **information retrieval** sobre el Quijote en modo **TUI interactivo** (Textual), con tres estrategias:
+Aplicacion de information retrieval sobre el Quijote con TUI interactiva en Textual y cuatro modos de trabajo:
 
-1. **Búsqueda clásica**: lematización + stopwords + ranking TF-IDF.
-2. **Búsqueda semántica**: similitud por embeddings.
-3. **RAG (opcional)**: respuesta generada por LLM usando contexto recuperado.
+1. **Busqueda clasica**: lematizacion, eliminacion de stopwords y ranking TF-IDF.
+2. **Busqueda semantica**: recuperacion por embeddings agregados.
+3. **Busqueda hibrida**: combinacion de ranking clasico y similitud semantica.
+4. **RAG**: respuesta generada por LLM a partir del contexto recuperado.
 
-## Requisitos técnicos cubiertos
+## Requisitos cubiertos
 
-- `README.md` en la raíz.
-- Ejecutable con `uv run fdi-pln-26-10-p4`.
-- Formato compatible con `uv format --check`.
-- Funciona en Linux.
-- Incluye datos del corpus (`quijote.htm`), pero no modelos de IA.
-- Preprocesado e índices regenerables desde código.
-- Wheel de entrega con formato: `fdi_pln_26_10_p4-1.0-py3-none-any.whl`.
+- `README.md` en la raiz del proyecto.
+- Ejecutable con `uv run fdi-pln-2610-p4`.
+- Wheel esperado: `fdi_pln_2610_p4-1.0-py3-none-any.whl`.
+- Corpus incluido en el paquete, pero no los modelos de IA.
+- Preprocesado, indices y embeddings regenerables desde codigo.
+- TUI interactiva con resultados puntuados y panel de actividad.
 
-## Instalación
+## Instalacion
 
 ```bash
+cd p4-g10
 uv sync
+source .venv/bin/activate
 ```
 
-No hace falta descargar recursos NLP manualmente.
-
-## Ejecución
+## Ejecucion
 
 ```bash
-uv run fdi-pln-26-10-p4
+uv run fdi-pln-2610-p4
 ```
 
 Ese comando abre directamente la TUI.
-Tambien se incluye un alias compatible: `uv run fid-pln-26-10-p4`.
 
 ## Uso de la TUI
 
-- Escribe consulta en el campo principal.
-- Selecciona modo: `classic`, `semantic`, `hybrid`, `rag`.
-- Ajusta límite de resultados.
-- Pulsa `Enter` o botón `Buscar`.
-- Selecciona una fila para ver detalle completo en el panel derecho.
-- Los embeddings se precalientan al arrancar para evitar esperas durante la sesión.
+- Escribe una consulta en el campo principal.
+- Selecciona modo: `classic`, `semantic`, `hybrid` o `rag`.
+- Ajusta el limite de resultados.
+- Pulsa `Enter` o el boton `Buscar`.
+- Selecciona una fila para ver el chunk completo en el panel derecho.
+- El panel `ACTIVIDAD` muestra el estado de cada fase: carga, lematizacion, embeddings, recuperacion y generacion del modelo.
 
-Atajos:
 
-- `F5`: buscar
-- `Ctrl+L`: limpiar
-- `Ctrl+K`: foco en consulta
-- `q` o `Ctrl+C`: salir
+## Configuracion
 
-## Configuración simple
-
-La configuración se hace con variables de entorno (`.env` opcional en raíz):
+La configuracion se realiza con variables de entorno. `.env` es opcional.
 
 ```bash
 QUIJOTE_DATA_DIR=data
@@ -67,7 +60,7 @@ QUIJOTE_HTML_PATH=fdi_pln_p4/data/quijote.htm
 QUIJOTE_CHUNK_SIZE=300
 QUIJOTE_CHUNK_OVERLAP=50
 QUIJOTE_RAG_ENABLED=true
-QUIJOTE_RAG_MODEL=llama3
+QUIJOTE_RAG_MODEL=qwen3:4b
 QUIJOTE_OLLAMA_HOST=http://localhost:11434
 QUIJOTE_RAG_MAX_CONTEXT=4000
 QUIJOTE_LOG_LEVEL=INFO
@@ -77,26 +70,27 @@ QUIJOTE_LOG_LEVEL=INFO
 
 ```text
 fdi_pln_p4/
-├── fdi_pln_p4/
-│   ├── core/
-│   │   ├── preprocessing.py
-│   │   ├── indexing.py
-│   │   ├── embeddings.py
-│   │   ├── retriever.py
-│   │   └── rag.py
-│   ├── ui/
-│   │   └── tui.py
-│   ├── config/
-│   │   └── __init__.py
-│   ├── data/
-│   │   └── quijote.htm
-│   ├── cli.py
-│   └── __main__.py
-├── pyproject.toml
-└── README.md
+|-- fdi_pln_p4/
+|   |-- core/
+|   |   |-- preprocessing.py
+|   |   |-- indexing.py
+|   |   |-- embeddings.py
+|   |   |-- retriever.py
+|   |   `-- rag.py
+|   |-- ui/
+|   |   `-- tui.py
+|   |-- config/
+|   |   `-- __init__.py
+|   |-- data/
+|   |   `-- quijote.htm
+|   |-- cli.py
+|   `-- __main__.py
+|-- tests/
+|-- pyproject.toml
+`-- README.md
 ```
 
-## Build de wheel
+## Build del wheel
 
 ```bash
 uv build --wheel
@@ -104,9 +98,10 @@ uv build --wheel
 
 Resultado esperado:
 
-- `dist/fdi_pln_26_10_p4-1.0-py3-none-any.whl`
+- `dist/fdi_pln_2610_p4-1.0-py3-none-any.whl`
 
 ## Notas
 
-- El modelo spaCy en español (`es_core_news_lg`) se instala automáticamente con `uv sync`.
-- Si `ollama` no está disponible, la aplicación sigue funcionando sin RAG.
+- El modelo spaCy en espanol se instala con `uv sync`.
+- Si `ollama` no esta disponible, la aplicacion sigue funcionando sin RAG.
+- El modelo RAG por defecto es `qwen3:4b`.

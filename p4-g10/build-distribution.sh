@@ -20,6 +20,7 @@ uv --version
 echo ""
 echo "3. Construyendo wheel..."
 cd "$(dirname "$0")"
+rm -rf build dist/*.whl ./*.egg-info fdi_pln_2610_p4.egg-info fdi_pln_26_10_p4.egg-info
 UV_CACHE_DIR=/tmp/uv-cache uv build --wheel
 
 echo ""
@@ -38,5 +39,5 @@ echo "   git tag p4v1.0"
 echo "   git push origin p4v1.0"
 echo ""
 echo "2. Entregar wheel:"
-echo "   dist/fdi_pln_26_${TEAM_NUMBER}_p4-1.0-py3-none-any.whl"
+echo "   dist/fdi_pln_26${TEAM_NUMBER}_p4-1.0-py3-none-any.whl"
 echo ""

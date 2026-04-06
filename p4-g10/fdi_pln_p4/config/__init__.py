@@ -63,7 +63,7 @@ class Settings:
             chunk_size=max(50, _env_int("QUIJOTE_CHUNK_SIZE", 300)),
             chunk_overlap=max(0, _env_int("QUIJOTE_CHUNK_OVERLAP", 50)),
             rag_enabled=_env_bool("QUIJOTE_RAG_ENABLED", True),
-            rag_model=os.getenv("QUIJOTE_RAG_MODEL", "llama3"),
+            rag_model=os.getenv("QUIJOTE_RAG_MODEL", "qwen3:4b"),
             ollama_host=os.getenv("QUIJOTE_OLLAMA_HOST", "http://localhost:11434"),
             rag_max_context=max(500, _env_int("QUIJOTE_RAG_MAX_CONTEXT", 4000)),
             log_level=os.getenv("QUIJOTE_LOG_LEVEL", "INFO").upper(),

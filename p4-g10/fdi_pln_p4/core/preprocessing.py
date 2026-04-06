@@ -89,12 +89,7 @@ def get_terms(doc: spacy.tokens.Doc | spacy.tokens.Span) -> list[str]:
     """Extrae terminos lematizados sin stopwords ni puntuacion."""
     terms: list[str] = []
     for token in doc:
-        if (
-            token.is_space
-            or token.is_punct
-            or token.is_stop
-            or token.lower_ in SPACY_STOPWORDS
-        ):
+        if token.is_space or token.is_punct or token.is_stop or token.lower_ in SPACY_STOPWORDS:
             continue
         term = normalize(token.lemma_ or token.text)
         if len(term) <= 1 or not any(char.isalpha() for char in term):

@@ -13,7 +13,7 @@ class RAGEngine:
 
     def __init__(
         self,
-        model: str = "llama3",
+        model: str = "qwen3:4b",
         ollama_host: str = "http://localhost:11434",
         max_context_chars: int = 4000,
         connection_timeout: float = 2.0,

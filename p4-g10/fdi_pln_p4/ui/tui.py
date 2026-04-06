@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from functools import partial
+from time import monotonic
+
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.worker import Worker
 from textual.widgets import Button, DataTable, Footer, Header, Input, RichLog, Select, Static
 
 
@@ -78,6 +82,10 @@ class QuijoteTUI(App):
         margin: 0 2;
     }
 
+    #panes {
+        height: 1fr;
+    }
+
     .pane {
         border: round #334155;
         background: #111827;
@@ -137,6 +145,9 @@ class QuijoteTUI(App):
         self.retriever = retriever
         self.rag_engine = rag_engine
         self.results_by_id: dict[str, tuple[float, object]] = {}
+        self.activity_messages: list[str] = []
+        self.search_in_flight = False
+        self.last_worker: Worker | None = None
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -173,21 +184,22 @@ class QuijoteTUI(App):
                 yield Button("Buscar", id="search", variant="primary")
                 yield Button("Limpiar", id="clear")
 
-        with Horizontal(id="workspace"):
-            with Vertical(id="results_pane", classes="pane"):
-                yield Static("RESULTADOS", classes="pane_title")
-                yield Static("Sin busqueda todavia", id="results_stats")
-                yield DataTable(id="results")
+        with Vertical(id="workspace"):
+            with Horizontal(id="panes"):
+                with Vertical(id="results_pane", classes="pane"):
+                    yield Static("RESULTADOS", classes="pane_title")
+                    yield Static("", id="results_stats")
+                    yield DataTable(id="results")
 
-            with Vertical(id="preview_pane", classes="pane"):
-                yield Static("DETALLE", classes="pane_title")
-                yield RichLog(
-                    id="preview",
-                    wrap=True,
-                    auto_scroll=False,
-                    highlight=False,
-                    markup=False,
-                )
+                with Vertical(id="preview_pane", classes="pane"):
+                    yield Static("DETALLE", classes="pane_title")
+                    yield RichLog(
+                        id="preview",
+                        wrap=True,
+                        auto_scroll=False,
+                        highlight=False,
+                        markup=False,
+                    )
 
         yield Static("Listo", id="status")
         yield Footer()
@@ -207,6 +219,19 @@ class QuijoteTUI(App):
             "Escribe una consulta tematica y pulsa F5 o Buscar. "
             "La busqueda semantica ya esta preparada al arrancar."
         )
+        self._append_activity("TUI lista. Puedes lanzar una consulta en cualquiera de los modos.")
+        if self.retriever.embedding_index is None:
+            self._append_activity(
+                "Indice semantico pendiente: se cargara o regenerara cuando una busqueda lo necesite."
+            )
+        else:
+            self._append_activity("Indice semantico disponible desde el arranque.")
+        if self.rag_engine:
+            self._append_activity(
+                f"RAG habilitado con modelo '{self.rag_engine.model}' en {self.rag_engine.ollama_host}."
+            )
+        else:
+            self._append_activity("RAG deshabilitado en esta sesion.")
 
     def action_focus_query(self) -> None:
         self.query_one("#query", Input).focus()
@@ -225,6 +250,10 @@ class QuijoteTUI(App):
             self.action_search()
 
     def action_search(self) -> None:
+        if self.search_in_flight:
+            self._set_status("Ya hay una busqueda en curso.")
+            return
+
         query = self.query_one("#query", Input).value.strip()
         mode = self.query_one("#mode", Select).value or "classic"
         limit_raw = self.query_one("#limit", Input).value.strip()
@@ -239,71 +268,112 @@ class QuijoteTUI(App):
         except ValueError:
             limit = 5
 
-        if mode in {"semantic", "hybrid", "rag"} and self.retriever.embedding_index is None:
-            self._set_status("Preparando indice semantico...")
-        else:
-            self._set_status(f"Buscando en modo {mode}...")
+        mode_label = self._mode_label(mode)
+        self._set_busy(True)
+        self._append_activity(f"Consulta recibida: '{query}' | modo={mode_label} | limite={limit}.")
+        self._set_status(f"Iniciando busqueda {mode_label.lower()}...")
+        self.last_worker = self.run_worker(
+            partial(self._execute_search, query, mode, limit),
+            thread=True,
+            exclusive=True,
+            group="search",
+            description=f"search:{mode}",
+        )
 
+    def _execute_search(self, query: str, mode: str, limit: int) -> None:
+        started_at = monotonic()
         try:
             if mode == "rag":
-                self._search_rag(query, limit)
+                self._execute_rag_search(query, limit, started_at)
                 return
 
+            label = self._mode_label(mode)
             if mode == "classic":
+                self._worker_update(
+                    "Lematizando consulta y calculando ranking TF-IDF sobre el corpus..."
+                )
                 results = self.retriever.retrieve_classic(query, limit=limit)
-                label = "Clasica"
             elif mode == "semantic":
+                if self.retriever.embedding_index is None:
+                    self._worker_update(
+                        "Cargando o construyendo embeddings del corpus para la busqueda semantica..."
+                    )
+                self._worker_update("Generando embedding de la consulta y comparando chunks...")
                 results = self.retriever.retrieve_semantic(query, limit=limit)
-                label = "Semantica"
             else:
+                self._worker_update("Calculando ranking clasico sobre lemas relevantes...")
+                if self.retriever.embedding_index is None:
+                    self._worker_update(
+                        "Construyendo indice semantico para combinar clasico y embeddings..."
+                    )
+                self._worker_update("Fusionando ranking clasico y similitud semantica...")
                 results = self.retriever.retrieve_hybrid(query, limit=limit)
-                label = "Hibrida"
 
-            self._populate_table(results)
-            self._set_status(f"Busqueda completada ({len(results)} resultados).")
-            self._show_first_result(results, label)
+            elapsed = monotonic() - started_at
+            self.call_from_thread(
+                self._finish_search_results,
+                query,
+                label,
+                results,
+                elapsed,
+                None,
+            )
         except Exception as exc:  # pragma: no cover
-            self._set_status("Error durante la busqueda.")
-            self._update_preview(str(exc))
+            self.call_from_thread(self._finish_search_error, str(exc))
 
-    def _search_rag(self, query: str, limit: int) -> None:
+    def _execute_rag_search(self, query: str, limit: int, started_at: float) -> None:
         if not self.rag_engine:
-            self._update_preview("RAG deshabilitado en configuracion.")
-            self._clear_table()
-            self._set_status("RAG no disponible.")
+            self.call_from_thread(
+                self._finish_search_unavailable,
+                "RAG deshabilitado en configuracion.",
+                "RAG no disponible.",
+            )
             return
 
+        self._worker_update("Comprobando conexion con Ollama...")
         if not self.rag_engine.check_connection():
-            self._update_preview(
+            self.call_from_thread(
+                self._finish_search_unavailable,
                 "No hay conexion con Ollama.\n\n"
                 f"Host configurado: {self.rag_engine.ollama_host}\n"
                 f"Modelo configurado: {self.rag_engine.model}\n\n"
                 "Comprueba que Ollama este activo y que el modelo este descargado.\n"
                 "Ejemplo:\n"
                 "  ollama serve\n"
-                f"  ollama pull {self.rag_engine.model}"
+                f"  ollama pull {self.rag_engine.model}",
+                "RAG sin conexion a Ollama.",
             )
-            self._clear_table()
-            self._set_status("RAG sin conexion a Ollama.")
             return
 
         if self.retriever.embedding_index is None:
-            self._set_status("Preparando indice semantico...")
+            self._worker_update("Preparando embeddings del corpus para recuperar contexto...")
 
+        self._worker_update("Recuperando contexto hibrido del Quijote...")
         context = self.retriever.retrieve_hybrid(query, limit=limit)
         if not context:
-            self._update_preview("No hay contexto suficiente para generar respuesta RAG.")
-            self._set_status("RAG sin contexto recuperado.")
+            self.call_from_thread(
+                self._finish_search_unavailable,
+                "No hay contexto suficiente para generar respuesta RAG.",
+                "RAG sin contexto recuperado.",
+            )
             return
 
+        self._worker_update(
+            f"Pensando el modelo '{self.rag_engine.model}' con el contexto recuperado..."
+        )
         answer = self.rag_engine.generate_answer(query, context)
-        self._populate_table(context)
-        self._update_preview(answer)
-        self._set_status("Respuesta RAG generada.")
+        elapsed = monotonic() - started_at
+        self.call_from_thread(
+            self._finish_search_results,
+            query,
+            "RAG",
+            context,
+            elapsed,
+            answer,
+        )
 
     def _populate_table(self, results: list[tuple[float, object]]) -> None:
         table = self.query_one("#results", DataTable)
-        stats = self.query_one("#results_stats", Static)
         self._clear_table()
 
         self.results_by_id.clear()
@@ -320,8 +390,6 @@ class QuijoteTUI(App):
                 fragment,
                 key=row_id,
             )
-
-        stats.update(f"Resultados: {len(results)}")
 
     def _show_first_result(
         self,
@@ -341,17 +409,67 @@ class QuijoteTUI(App):
     def _clear_ui(self) -> None:
         self._clear_table()
         self.results_by_id.clear()
-        self.query_one("#results_stats", Static).update("Sin busqueda todavia")
+        self.query_one("#results_stats", Static).update("")
         self._update_preview("Resultados limpiados.")
         self._set_status("Interfaz limpiada.")
+        self._append_activity("Resultados y detalle limpiados por el usuario.")
 
     def _set_status(self, message: str) -> None:
         self.query_one("#status", Static).update(message)
+
+    def _append_activity(self, message: str) -> None:
+        self.activity_messages.append(message)
 
     def _update_preview(self, message: str) -> None:
         preview = self.query_one("#preview", RichLog)
         preview.clear()
         preview.write(message)
+
+    def _worker_update(self, message: str) -> None:
+        self.call_from_thread(self._append_activity, message)
+        self.call_from_thread(self._set_status, message)
+
+    def _set_busy(self, busy: bool) -> None:
+        self.search_in_flight = busy
+        self.query_one("#query", Input).disabled = busy
+        self.query_one("#mode", Select).disabled = busy
+        self.query_one("#limit", Input).disabled = busy
+        self.query_one("#search", Button).disabled = busy
+        self.query_one("#clear", Button).disabled = busy
+
+    def _finish_search_results(
+        self,
+        query: str,
+        mode_label: str,
+        results: list[tuple[float, object]],
+        elapsed: float,
+        preview_override: str | None,
+    ) -> None:
+        self._populate_table(results)
+        if preview_override is not None:
+            self._update_preview(preview_override)
+        else:
+            self._show_first_result(results, mode_label)
+
+        self._set_status(f"{mode_label} completada en {elapsed:.2f}s ({len(results)} resultados).")
+        self._append_activity(
+            f"{mode_label} finalizada: {len(results)} resultados en {elapsed:.2f}s."
+        )
+        self._set_busy(False)
+
+    def _finish_search_unavailable(self, preview: str, status: str) -> None:
+        self._clear_table()
+        self.query_one("#results_stats", Static).update("Sin resultados")
+        self._update_preview(preview)
+        self._set_status(status)
+        self._append_activity(status)
+        self._set_busy(False)
+
+    def _finish_search_error(self, error: str) -> None:
+        self._set_status("Error durante la busqueda.")
+        self._update_preview(error)
+        self._append_activity(f"Error durante la busqueda: {error}")
+        self._set_busy(False)
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         row_key = str(event.row_key.value)
@@ -376,6 +494,16 @@ class QuijoteTUI(App):
         if start == end:
             return f"P{start}"
         return f"P{start}-{end}"
+
+    @staticmethod
+    def _mode_label(mode: str) -> str:
+        labels = {
+            "classic": "Clasica",
+            "semantic": "Semantica",
+            "hybrid": "Hibrida",
+            "rag": "RAG",
+        }
+        return labels.get(mode, mode)
 
     def _format_chunk_detail(
         self,

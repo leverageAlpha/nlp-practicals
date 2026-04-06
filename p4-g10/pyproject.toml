@@ -3,7 +3,7 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "fdi-pln-26-10-p4"
+name = "fdi-pln-2610-p4"
 version = "1.0"
 description = "Buscador inteligente del Quijote con búsqueda clásica, semántica y RAG"
 readme = "README.md"
@@ -51,7 +51,7 @@ dev = [
 ]
 
 [project.scripts]
-fdi-pln-26-10-p4 = "fdi_pln_p4.cli:main"
+fdi-pln-2610-p4 = "fdi_pln_p4.cli:main"
 
 [tool.setuptools]
 include-package-data = true

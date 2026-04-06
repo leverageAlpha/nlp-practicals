@@ -437,7 +437,7 @@ wheels = [
 ]
 
 [[package]]
-name = "fdi-pln-26-10-p4"
+name = "fdi-pln-2610-p4"
 version = "1.0"
 source = { editable = "." }
 dependencies = [
