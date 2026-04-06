@@ -5,7 +5,7 @@ import typer
 from .core.common import DEFAULT_LIMIT, SearchMethod
 
 app = typer.Typer(
-    help="CLI del buscador del Quijote.",
+    help="CLI del buscador del Quijote (version 2/4).",
     invoke_without_command=True,
     add_completion=False,
 )
@@ -31,10 +31,10 @@ def main(
         DEFAULT_LIMIT, "--limit", "-l", help="Numero maximo de resultados."
     ),
     method: SearchMethod = typer.Option(
-        SearchMethod.EMBEDDINGS,
+        SearchMethod.TFIDF,
         "--method",
         "-m",
-        help="Metodo de busqueda: embeddings medios de spaCy o TF-IDF.",
+        help="Metodo de busqueda disponible en esta version.",
         case_sensitive=False,
     ),
 ) -> None:
@@ -49,10 +49,10 @@ def search(
         DEFAULT_LIMIT, "--limit", "-l", help="Numero maximo de resultados."
     ),
     method: SearchMethod = typer.Option(
-        SearchMethod.EMBEDDINGS,
+        SearchMethod.TFIDF,
         "--method",
         "-m",
-        help="Metodo de busqueda: embeddings medios de spaCy o TF-IDF.",
+        help="Metodo de busqueda disponible en esta version.",
         case_sensitive=False,
     ),
 ) -> None:
