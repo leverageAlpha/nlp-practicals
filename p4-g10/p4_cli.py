@@ -1,42 +1,4 @@
-from __future__ import annotations
-
-import typer
-
-from p4 import DEFAULT_LIMIT, run_search
-
-app = typer.Typer(
-    help="CLI del buscador del Quijote.",
-    invoke_without_command=True,
-    add_completion=False,
-)
-
-
-def run_interactive(limit: int) -> None:
-    typer.echo("Escribe una consulta. Pulsa Enter vacio para salir.")
-    while True:
-        query = typer.prompt("Consulta", default="", show_default=False).strip()
-        if not query:
-            typer.echo("Saliendo.")
-            break
-        typer.echo(run_search(query, limit=max(1, limit)))
-        typer.echo("")
-
-
-@app.callback()
-def main(
-    ctx: typer.Context,
-    limit: int = typer.Option(DEFAULT_LIMIT, "--limit", "-l", help="Numero maximo de resultados."),
-) -> None:
-    if ctx.invoked_subcommand is None:
-        run_interactive(limit)
-
-
-@app.command()
-def search(
-    query: str = typer.Argument(..., help="Consulta a buscar."),
-    limit: int = typer.Option(DEFAULT_LIMIT, "--limit", "-l", help="Numero maximo de resultados."),
-) -> None:
-    typer.echo(run_search(query, limit=max(1, limit)))
+from fdi_pln_p4.cli import app
 
 
 if __name__ == "__main__":
