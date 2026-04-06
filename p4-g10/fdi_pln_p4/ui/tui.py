@@ -85,12 +85,13 @@ class QuijoteTUI(App):
     }
 
     #results_pane {
-        width: 2fr;
+        width: 1fr;
         margin-right: 1;
     }
 
     #preview_pane {
-        width: 3fr;
+        width: 5fr;
+        min-width: 60;
     }
 
     .pane_title {
@@ -200,11 +201,11 @@ class QuijoteTUI(App):
         self.query_one("#query", Input).focus()
         self._update_preview(
             "Selecciona un resultado para ver el texto completo del chunk.\n\n"
-            "La busqueda semantica se prepara solo cuando la uses por primera vez."
+            "El indice semantico se precalienta al iniciar para evitar esperas en mitad de uso."
         )
         self._set_status(
             "Escribe una consulta tematica y pulsa F5 o Buscar. "
-            "La semantica se carga al primer uso."
+            "La busqueda semantica ya esta preparada al arrancar."
         )
 
     def action_focus_query(self) -> None:
@@ -239,7 +240,7 @@ class QuijoteTUI(App):
             limit = 5
 
         if mode in {"semantic", "hybrid", "rag"} and self.retriever.embedding_index is None:
-            self._set_status("Preparando indice semantico por primera vez...")
+            self._set_status("Preparando indice semantico...")
         else:
             self._set_status(f"Buscando en modo {mode}...")
 
@@ -287,7 +288,7 @@ class QuijoteTUI(App):
             return
 
         if self.retriever.embedding_index is None:
-            self._set_status("Preparando indice semantico por primera vez...")
+            self._set_status("Preparando indice semantico...")
 
         context = self.retriever.retrieve_hybrid(query, limit=limit)
         if not context:

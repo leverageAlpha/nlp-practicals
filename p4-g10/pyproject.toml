@@ -36,7 +36,6 @@ classifiers = [
 
 dependencies = [
     "textual>=0.45.1",
-    "nltk>=3.8.1",
     "spacy>=3.7.2",
     "beautifulsoup4>=4.12.2",
     "numpy>=1.24.3",

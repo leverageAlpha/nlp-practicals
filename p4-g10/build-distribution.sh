@@ -14,13 +14,13 @@ echo "1. Verificando Python..."
 python3 --version
 
 echo ""
-echo "2. Instalando herramientas de build..."
-python3 -m pip install --quiet build wheel setuptools
+echo "2. Verificando uv..."
+uv --version
 
 echo ""
 echo "3. Construyendo wheel..."
 cd "$(dirname "$0")"
-python3 -m build --wheel --quiet
+UV_CACHE_DIR=/tmp/uv-cache uv build --wheel
 
 echo ""
 echo "4. Wheel generado:"

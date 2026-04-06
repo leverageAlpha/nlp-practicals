@@ -2,7 +2,9 @@
 
 **Versión**: 1.0  
 **Equipo**: 10  
-**Integrantes**: completar con nombres y correos
+**Integrantes**:
+- Daniel Coleto Quereda - dacoleto@ucm.es
+- Alvaro Enol Alonso - alvaroea@ucm.es
 
 ## Descripción
 
@@ -25,16 +27,10 @@ Aplicación de **information retrieval** sobre el Quijote en modo **TUI interact
 ## Instalación
 
 ```bash
-pip install uv
 uv sync
 ```
 
-Descarga de recursos NLP (solo la primera vez):
-
-```bash
-uv run python -m spacy download es_core_news_lg
-uv run python -c "import nltk; nltk.download('stopwords')"
-```
+No hace falta descargar recursos NLP manualmente.
 
 ## Ejecución
 
@@ -43,6 +39,7 @@ uv run fdi-pln-26-10-p4
 ```
 
 Ese comando abre directamente la TUI.
+Tambien se incluye un alias compatible: `uv run fid-pln-26-10-p4`.
 
 ## Uso de la TUI
 
@@ -51,6 +48,7 @@ Ese comando abre directamente la TUI.
 - Ajusta límite de resultados.
 - Pulsa `Enter` o botón `Buscar`.
 - Selecciona una fila para ver detalle completo en el panel derecho.
+- Los embeddings se precalientan al arrancar para evitar esperas durante la sesión.
 
 Atajos:
 
@@ -110,5 +108,5 @@ Resultado esperado:
 
 ## Notas
 
-- Si no hay modelo spaCy en español instalado, la búsqueda no podrá arrancar.
+- El modelo spaCy en español (`es_core_news_lg`) se instala automáticamente con `uv sync`.
 - Si `ollama` no está disponible, la aplicación sigue funcionando sin RAG.

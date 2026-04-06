@@ -16,16 +16,7 @@ from pathlib import Path
 import spacy
 from bs4 import BeautifulSoup
 from loguru import logger
-from nltk.corpus import stopwords
-
-# Intenta cargar stopwords, si no existen las descarga.
-try:
-    STOPWORDS = set(stopwords.words("spanish"))
-except LookupError:
-    import nltk
-
-    nltk.download("stopwords")
-    STOPWORDS = set(stopwords.words("spanish"))
+from spacy.lang.es.stop_words import STOP_WORDS as SPACY_STOPWORDS
 
 
 @dataclass(slots=True)
@@ -98,7 +89,12 @@ def get_terms(doc: spacy.tokens.Doc | spacy.tokens.Span) -> list[str]:
     """Extrae terminos lematizados sin stopwords ni puntuacion."""
     terms: list[str] = []
     for token in doc:
-        if token.is_space or token.is_punct or token.is_stop or token.text in STOPWORDS:
+        if (
+            token.is_space
+            or token.is_punct
+            or token.is_stop
+            or token.lower_ in SPACY_STOPWORDS
+        ):
             continue
         term = normalize(token.lemma_ or token.text)
         if len(term) <= 1 or not any(char.isalpha() for char in term):

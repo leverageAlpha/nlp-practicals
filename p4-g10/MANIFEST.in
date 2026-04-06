@@ -1,6 +1,0 @@
-include README.md
-include pyproject.toml
-recursive-include fdi_pln_p4 *.py
-recursive-include fdi_pln_p4/data *.htm
-global-exclude __pycache__
-global-exclude *.py[cod]

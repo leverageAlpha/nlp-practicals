@@ -41,7 +41,14 @@ def _build_runtime() -> tuple[Retriever, RAGEngine | None]:
         chunks,
         embedding_cache_dir=settings.data_dir,
     )
-    logger.info("Indice semantico en modo perezoso: se cargara al primer uso.")
+    logger.info("Precalculando indice semantico al iniciar la aplicacion...")
+    if retriever.warmup_semantic_index():
+        logger.info("Indice semantico listo para usar.")
+    else:
+        logger.warning(
+            "No se pudo precalentar el indice semantico. "
+            "La app seguira operativa e intentara cargarlo cuando sea necesario."
+        )
 
     rag_engine: RAGEngine | None = None
     if settings.rag_enabled:
