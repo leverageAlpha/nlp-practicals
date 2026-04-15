@@ -1,7 +1,4 @@
-# Mecanismo de atención comentado
-#
-# PLN 2025/2026 (FDI UCM)
-# Antonio F. G. Sevilla <afgs@ucm.es>
+# Mecanismo de atención
 
 import math
 
@@ -54,11 +51,19 @@ class Attention(nn.Module):
         k = self.split_heads(k)
         v = self.split_heads(v)
 
-        # TAREA: Implementar
-        # Nota: para escalar, dividir por raíz de head_dim (para que los logits
-        # no crezcan sin control)
-        # z = ...?
-        raise NotImplementedError
+        # Scaled dot-product attention
+        # (batch_size, n_heads, n_tokens, n_tokens)
+        logits = (q @ k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+
+        if causal:
+            # self.mask is (max_seq_len, max_seq_len)
+            logits = logits + self.mask[:n_tokens, :n_tokens]
+
+        weights = softmax(logits, dim=-1)
+        weights = self.dropout(weights)
+
+        # (batch_size, n_heads, n_tokens, head_dim)
+        z = weights @ v
 
         # "deshacemos" la partición en cabezales
         # (batch_size, n_heads, n_tokens, head_dim) -> (batch_size, n_tokens, d_model)

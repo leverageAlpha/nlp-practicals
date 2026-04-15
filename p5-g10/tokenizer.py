@@ -1,7 +1,4 @@
-# Tokenizador BPE (Byte Pair Encoding) mínimo, entrenado sobre el texto."""
-#
-# PLN 2025/2026 (FDI UCM)
-# Antonio F. G. Sevilla <afgs@ucm.es>
+# Tokenizador BPE (Byte Pair Encoding) entrenado sobre el texto."""
 
 
 from collections import Counter
@@ -41,7 +38,16 @@ class BPETokenizer:
     @staticmethod
     def _apply_merge(tokens, a, b, new_id):
         """Reemplaza todas las ocurrencias del par (a, b) por new_id."""
-        raise NotImplementedError  # TAREA: HACER
+        new_tokens = []
+        i = 0
+        while i < len(tokens):
+            if i < len(tokens) - 1 and tokens[i] == a and tokens[i + 1] == b:
+                new_tokens.append(new_id)
+                i += 2
+            else:
+                new_tokens.append(tokens[i])
+                i += 1
+        return new_tokens
 
     def encode(self, text):
         """Codifica un texto aplicando los merges aprendidos."""
@@ -52,7 +58,7 @@ class BPETokenizer:
 
     def decode(self, ids):
         """Decodifica una lista de ids a texto."""
-        raise NotImplementedError  # TAREA: HACER
+        return "".join(self.vocab[i] for i in ids)
 
     def __repr__(self):
         pretty = [t.replace("\n", "\\n").replace(" ", "▁") for t in self.vocab]
