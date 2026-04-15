@@ -11,6 +11,7 @@ def test_attention():
     dropout = 0.1
     
     model = Attention(d_model, n_heads, max_seq_len, dropout)
+    model.eval()
     x = torch.randn(2, 5, d_model) # batch=2, tokens=5, dim=16
     
     # Test forward causal

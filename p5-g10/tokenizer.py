@@ -26,6 +26,8 @@ class BPETokenizer:
 
         for new_id in range(len(self.vocab), vocab_size):
             pairs = Counter(zip(tokens, tokens[1:]))
+            if len(pairs) == 0:
+                break
             best = pairs.most_common(1)[0][0]
 
             new_tok = self.vocab[best[0]] + self.vocab[best[1]]
