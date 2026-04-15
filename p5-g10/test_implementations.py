@@ -1,6 +1,7 @@
 import torch
 import math
 from attention import Attention
+from block import TransformerBlock
 from embeddings import Embeddings
 from tokenizer import BPETokenizer
 
@@ -74,11 +75,27 @@ def test_embeddings():
     assert not torch.allclose(y_same[0, 0], y_same[0, 1]), "Position embeddings failed!"
     print("Position embeddings OK.")
 
+def test_block():
+    print("\nTesting Transformer Block...")
+    d_model = 16
+    n_heads = 4
+    max_seq_len = 10
+    dropout = 0.1
+
+    model = TransformerBlock(d_model, n_heads, max_seq_len, dropout)
+    model.eval()
+    x = torch.randn(2, 5, d_model)
+    y = model(x)
+
+    assert y.shape == x.shape, f"Expected {x.shape}, got {y.shape}"
+    print("Block shape OK.")
+
 if __name__ == "__main__":
     try:
         test_attention()
         test_tokenizer()
         test_embeddings()
+        test_block()
         print("\nAll tests passed!")
     except Exception as e:
         print(f"\nTests failed: {e}")
