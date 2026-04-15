@@ -1,6 +1,7 @@
 import torch
 import math
 from attention import Attention
+from embeddings import Embeddings
 from tokenizer import BPETokenizer
 
 def test_attention():
@@ -54,10 +55,30 @@ def test_tokenizer():
     assert merged == [5, 3, 5, 4], f"Expected [5, 3, 5, 4], got {merged}"
     print("_apply_merge OK.")
 
+def test_embeddings():
+    print("\nTesting Embeddings...")
+    vocab_size = 20
+    d_model = 8
+    max_seq_len = 10
+
+    model = Embeddings(vocab_size, d_model, max_seq_len)
+    x = torch.tensor([[1, 2, 3], [4, 5, 6]])
+    y = model(x)
+
+    assert y.shape == (2, 3, d_model), f"Expected (2, 3, {d_model}), got {y.shape}"
+    print("Embedding shape OK.")
+
+    # El mismo token en distinta posicion no debe dar exactamente el mismo vector.
+    x_same = torch.tensor([[7, 7]])
+    y_same = model(x_same)
+    assert not torch.allclose(y_same[0, 0], y_same[0, 1]), "Position embeddings failed!"
+    print("Position embeddings OK.")
+
 if __name__ == "__main__":
     try:
         test_attention()
         test_tokenizer()
+        test_embeddings()
         print("\nAll tests passed!")
     except Exception as e:
         print(f"\nTests failed: {e}")
