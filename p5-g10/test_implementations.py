@@ -3,6 +3,7 @@ import math
 from attention import Attention
 from block import TransformerBlock
 from embeddings import Embeddings
+from model import TinyTransformer
 from tokenizer import BPETokenizer
 
 def test_attention():
@@ -90,12 +91,30 @@ def test_block():
     assert y.shape == x.shape, f"Expected {x.shape}, got {y.shape}"
     print("Block shape OK.")
 
+def test_model():
+    print("\nTesting Tiny Transformer...")
+    vocab_size = 30
+    d_model = 16
+    n_heads = 4
+    max_seq_len = 10
+    dropout = 0.1
+    n_layers = 2
+
+    model = TinyTransformer(vocab_size, d_model, n_heads, max_seq_len, dropout, n_layers)
+    model.eval()
+    x = torch.tensor([[1, 2, 3, 4], [5, 6, 7, 8]])
+    y = model(x)
+
+    assert y.shape == (2, 4, vocab_size), f"Expected (2, 4, {vocab_size}), got {y.shape}"
+    print("Model shape OK.")
+
 if __name__ == "__main__":
     try:
         test_attention()
         test_tokenizer()
         test_embeddings()
         test_block()
+        test_model()
         print("\nAll tests passed!")
     except Exception as e:
         print(f"\nTests failed: {e}")

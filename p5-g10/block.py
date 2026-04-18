@@ -4,9 +4,9 @@ from attention import Attention
 
 
 class TransformerBlock(nn.Module):
-    """Bloque Transformer muy simple.
+    """Bloque Transformer.
 
-    Tiene dos partes:
+    Dos partes:
     1. Auto-atencion
     2. Red feed-forward
 

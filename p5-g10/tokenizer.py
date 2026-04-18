@@ -10,9 +10,6 @@ class BPETokenizer:
     Vocabulario inicial: caracteres unicos del texto. Durante el
     entrenamiento se buscan los pares adyacentes mas frecuentes y se
     fusionan en nuevos tokens, hasta alcanzar `vocab_size` tokens.
-
-    NOTA: para ser BPE de verdad, tendríamos que hacerlo sobre bytes, no sobre
-    caracteres, pero para la práctica funciona bien.
     """
 
     def __init__(self, text, vocab_size=300):
