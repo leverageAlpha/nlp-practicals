@@ -115,6 +115,10 @@ def test_model():
     assert loss.ndim == 0, f"Expected scalar loss, got shape {loss.shape}"
     print("Model loss OK.")
 
+    generated = model.generate([1, 2, 3], max_tokens=5)
+    assert len(generated) == 5, f"Expected 5 generated tokens, got {len(generated)}"
+    print("Model generate OK.")
+
 
 def test_dataset():
     print("\nTesting Text Dataset...")
