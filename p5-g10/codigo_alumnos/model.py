@@ -1,4 +1,5 @@
 import torch.nn as nn
+from torch.nn.functional import cross_entropy
 
 from block import TransformerBlock
 from embeddings import Embeddings
@@ -24,11 +25,16 @@ class TinyTransformer(nn.Module):
         )
         self.output = nn.Linear(d_model, vocab_size)
 
-    def forward(self, x):
+    def forward(self, x, targets=None):
         x = self.embeddings(x)
 
         for block in self.blocks:
             x = block(x)
 
         logits = self.output(x)
-        return logits
+
+        if targets is None:
+            return logits, None
+
+        loss = cross_entropy(logits.flatten(0, 1), targets.flatten())
+        return logits, loss

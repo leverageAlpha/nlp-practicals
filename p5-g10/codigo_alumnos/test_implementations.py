@@ -1,7 +1,7 @@
 import torch
-import math
 from attention import Attention
 from block import TransformerBlock
+from data import TextDataset, make_dataloader
 from embeddings import Embeddings
 from model import TinyTransformer
 from tokenizer import BPETokenizer
@@ -103,10 +103,35 @@ def test_model():
     model = TinyTransformer(vocab_size, d_model, n_heads, max_seq_len, dropout, n_layers)
     model.eval()
     x = torch.tensor([[1, 2, 3, 4], [5, 6, 7, 8]])
-    y = model(x)
+    y, loss = model(x)
 
+    assert loss is None, f"Expected loss None, got {loss}"
     assert y.shape == (2, 4, vocab_size), f"Expected (2, 4, {vocab_size}), got {y.shape}"
     print("Model shape OK.")
+
+    targets = torch.tensor([[2, 3, 4, 5], [6, 7, 8, 9]])
+    y, loss = model(x, targets)
+    assert y.shape == (2, 4, vocab_size), f"Expected (2, 4, {vocab_size}), got {y.shape}"
+    assert loss.ndim == 0, f"Expected scalar loss, got shape {loss.shape}"
+    print("Model loss OK.")
+
+
+def test_dataset():
+    print("\nTesting Text Dataset...")
+    tokens = [10, 11, 12, 13, 14]
+    dataset = TextDataset(tokens, seq_len=3)
+
+    assert len(dataset) == 2, f"Expected 2 samples, got {len(dataset)}"
+    x0, y0 = dataset[0]
+    assert torch.equal(x0, torch.tensor([10, 11, 12])), f"Unexpected x0: {x0}"
+    assert torch.equal(y0, torch.tensor([11, 12, 13])), f"Unexpected y0: {y0}"
+    print("Dataset samples OK.")
+
+    dataloader = make_dataloader(tokens, seq_len=3, batch_size=2, shuffle=False)
+    x_batch, y_batch = next(iter(dataloader))
+    assert x_batch.shape == (2, 3), f"Expected (2, 3), got {x_batch.shape}"
+    assert y_batch.shape == (2, 3), f"Expected (2, 3), got {y_batch.shape}"
+    print("Dataloader batching OK.")
 
 if __name__ == "__main__":
     try:
@@ -115,6 +140,7 @@ if __name__ == "__main__":
         test_embeddings()
         test_block()
         test_model()
+        test_dataset()
         print("\nAll tests passed!")
     except Exception as e:
         print(f"\nTests failed: {e}")
