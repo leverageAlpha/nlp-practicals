@@ -18,6 +18,25 @@ def load_corpus(files_path):
     )
 
 
+def resolve_device(device):
+    """Resuelve el dispositivo a usar e imprime diagnóstico básico."""
+
+    print(f"torch {torch.__version__}", flush=True)
+    print(f"CUDA compilado en torch: {torch.version.cuda}", flush=True)
+    print(f"torch.cuda.is_available(): {torch.cuda.is_available()}", flush=True)
+    print(f"torch.cuda.device_count(): {torch.cuda.device_count()}", flush=True)
+
+    if device == "auto":
+        return "cuda" if torch.cuda.is_available() else "cpu"
+
+    if device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError(
+            "Has pedido --device cuda, pero torch no detecta ninguna GPU CUDA disponible"
+        )
+
+    return device
+
+
 def train(
     model,
     tokens,
@@ -25,13 +44,12 @@ def train(
     batch_size=32,
     epochs=5,
     lr=3e-4,
-    device=None,
+    device="auto",
     log_every=200,
 ):
     """Bucle de entrenamiento mínimo para language modeling causal."""
 
-    if device is None:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = resolve_device(device)
 
     model.to(device)
     dataloader = make_dataloader(tokens, seq_len, batch_size=batch_size, shuffle=True)
@@ -81,6 +99,7 @@ if __name__ == "__main__":
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--d-model", type=int, default=128)
     parser.add_argument("--n-heads", type=int, default=4)
     parser.add_argument("--n-layers", type=int, default=4)
@@ -119,6 +138,7 @@ if __name__ == "__main__":
         batch_size=args.batch_size,
         epochs=args.epochs,
         lr=args.lr,
+        device=args.device,
         log_every=args.log_every,
     )
 
