@@ -7,13 +7,15 @@ requires-python = ">=3.12"
 dependencies = [
     "beautifulsoup4>=4.14.3",
     "es-core-news-lg",
+    "loguru>=0.7.3",
+    "numpy>=2.4.3",
     "ollama>=0.6.1",
     "python-dotenv>=1.2.1",
     "requests>=2.32.5",
     "spacy>=3.8.11",
     "textual>=8.1.1",
-    "torch>=2.11.0",
     "typer>=0.24.1",
+    "torch",
 ]
 
 [project.scripts]
@@ -23,5 +25,11 @@ fdi-pln-2610-p1 = "fdi_pln_2610_p1.__main__:main"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[[tool.uv.index]]
+name = "pytorch-cu121"
+url = "https://download.pytorch.org/whl/cu121"
+explicit = true
+
 [tool.uv.sources]
 es-core-news-lg = { url = "https://github.com/explosion/spacy-models/releases/download/es_core_news_lg-3.8.0/es_core_news_lg-3.8.0-py3-none-any.whl" }
+torch = { index = "pytorch-cu121" }
