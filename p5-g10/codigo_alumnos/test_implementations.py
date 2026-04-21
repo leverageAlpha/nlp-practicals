@@ -57,6 +57,11 @@ def test_tokenizer():
     assert merged == [5, 3, 5, 4], f"Expected [5, 3, 5, 4], got {merged}"
     print("_apply_merge OK.")
 
+    tokenizer2 = BPETokenizer.from_state(tokenizer.to_state())
+    assert tokenizer2.encode("hola mundo") == encoded, "Tokenizer serialization failed!"
+    assert tokenizer2.decode(encoded) == decoded, "Tokenizer deserialization failed!"
+    print("Tokenizer save/load OK.")
+
 def test_embeddings():
     print("\nTesting Embeddings...")
     vocab_size = 20

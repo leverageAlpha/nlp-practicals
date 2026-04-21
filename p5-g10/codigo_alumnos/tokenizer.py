@@ -59,6 +59,20 @@ class BPETokenizer:
         """Decodifica una lista de ids a texto."""
         return "".join(self.vocab[i] for i in ids)
 
+    def to_state(self):
+        """Serializa el tokenizador para guardarlo en un checkpoint."""
+        return {"vocab": self.vocab, "merges": self.merges}
+
+    @classmethod
+    def from_state(cls, state):
+        """Reconstruye un tokenizador a partir de un estado guardado."""
+        tokenizer = cls.__new__(cls)
+        tokenizer.vocab = list(state["vocab"])
+        tokenizer.vocab_size = len(tokenizer.vocab)
+        tokenizer.tok2id = {tok: i for i, tok in enumerate(tokenizer.vocab)}
+        tokenizer.merges = [(tuple(pair), new_id) for pair, new_id in state["merges"]]
+        return tokenizer
+
     def __repr__(self):
         pretty = [t.replace("\n", "\\n").replace(" ", "▁") for t in self.vocab]
         return f"{len(self.vocab)} tokens: ['{"', '".join(pretty)}']"

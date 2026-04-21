@@ -37,8 +37,70 @@ def resolve_device(device):
     return device
 
 
+def make_train_val_dataloaders(tokens, seq_len, batch_size, train_ratio):
+    """Separa tokens en train/val y crea ambos dataloaders."""
+
+    split = int(train_ratio * len(tokens))
+    train_tokens = tokens[:split]
+    val_tokens = tokens[split:]
+
+    if len(train_tokens) <= seq_len or len(val_tokens) <= seq_len:
+        raise ValueError(
+            "No hay suficientes tokens para train/val con el seq_len y train_ratio elegidos"
+        )
+
+    train_dl = make_dataloader(train_tokens, seq_len, batch_size=batch_size, shuffle=True)
+    val_dl = make_dataloader(val_tokens, seq_len, batch_size=batch_size, shuffle=False)
+    return train_dl, val_dl
+
+
+@torch.no_grad()
+def evaluate(model, dataloader, device):
+    """Evalúa el modelo en validación y devuelve la loss media."""
+
+    model.eval()
+    total_loss = 0.0
+
+    for x, y in dataloader:
+        x = x.to(device)
+        y = y.to(device)
+        _, loss = model(x, y)
+        total_loss += loss.item()
+
+    return total_loss / len(dataloader)
+
+
+def save_checkpoint(
+    checkpoint_path,
+    model,
+    tokenizer,
+    model_config,
+    train_config,
+    epoch,
+    train_loss,
+    val_loss,
+):
+    """Guarda un checkpoint reutilizable para generación posterior."""
+
+    checkpoint_path = Path(checkpoint_path)
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "model_state_dict": model.state_dict(),
+            "model_config": model_config,
+            "tokenizer_state": tokenizer.to_state(),
+            "train_config": train_config,
+            "epoch": epoch,
+            "train_loss": train_loss,
+            "val_loss": val_loss,
+        },
+        checkpoint_path,
+    )
+
+
 def train(
     model,
+    tokenizer,
     tokens,
     seq_len=64,
     batch_size=32,
@@ -46,18 +108,36 @@ def train(
     lr=3e-4,
     device="auto",
     log_every=200,
+    train_ratio=0.9,
+    checkpoint_path=None,
 ):
     """Bucle de entrenamiento mínimo para language modeling causal."""
 
     device = resolve_device(device)
 
     model.to(device)
-    dataloader = make_dataloader(tokens, seq_len, batch_size=batch_size, shuffle=True)
+    train_dl, val_dl = make_train_val_dataloaders(tokens, seq_len, batch_size, train_ratio)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
+    model_config = {
+        "vocab_size": len(tokenizer.vocab),
+        "d_model": model.embeddings.token_embeddings.embedding_dim,
+        "n_heads": model.blocks[0].attention.n_heads,
+        "max_seq_len": model.embeddings.position_embeddings.num_embeddings,
+        "dropout": model.blocks[0].attention.dropout.p,
+        "n_layers": len(model.blocks),
+    }
+    train_config = {
+        "seq_len": seq_len,
+        "batch_size": batch_size,
+        "epochs": epochs,
+        "lr": lr,
+        "train_ratio": train_ratio,
+    }
     print(
-        f"Entrenando en {device} con {len(dataloader)} batches por época...",
+        f"Entrenando en {device} con {len(train_dl)} batches train y {len(val_dl)} batches val por época...",
         flush=True,
     )
+    best_val_loss = float("inf")
 
     for epoch in range(epochs):
         model.train()
@@ -65,7 +145,7 @@ def train(
         epoch_start = time.time()
         print(f"Empezando época {epoch + 1}/{epochs}...", flush=True)
 
-        for batch_idx, (x, y) in enumerate(dataloader, start=1):
+        for batch_idx, (x, y) in enumerate(train_dl, start=1):
             x = x.to(device)
             y = y.to(device)
 
@@ -79,16 +159,31 @@ def train(
             if log_every and batch_idx % log_every == 0:
                 avg_loss = total_loss / batch_idx
                 print(
-                    f"  batch {batch_idx}/{len(dataloader)} - loss media: {avg_loss:.4f}",
+                    f"  batch {batch_idx}/{len(train_dl)} - train loss media: {avg_loss:.4f}",
                     flush=True,
                 )
 
-        mean_loss = total_loss / len(dataloader)
+        train_loss = total_loss / len(train_dl)
+        val_loss = evaluate(model, val_dl, device)
         elapsed = time.time() - epoch_start
         print(
-            f"Epoch {epoch + 1}/{epochs} - loss: {mean_loss:.4f} - tiempo: {elapsed:.1f}s",
+            f"Epoch {epoch + 1}/{epochs} - train: {train_loss:.4f} - val: {val_loss:.4f} - tiempo: {elapsed:.1f}s",
             flush=True,
         )
+
+        if checkpoint_path and val_loss < best_val_loss:
+            best_val_loss = val_loss
+            save_checkpoint(
+                checkpoint_path,
+                model,
+                tokenizer,
+                model_config,
+                train_config,
+                epoch + 1,
+                train_loss,
+                val_loss,
+            )
+            print(f"Checkpoint guardado en {checkpoint_path}", flush=True)
 
 
 if __name__ == "__main__":
@@ -100,6 +195,11 @@ if __name__ == "__main__":
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
+    parser.add_argument("--train-ratio", type=float, default=0.9)
+    parser.add_argument(
+        "--checkpoint",
+        default=Path(__file__).resolve().parent / "checkpoints" / "tiny_transformer.pt",
+    )
     parser.add_argument("--d-model", type=int, default=128)
     parser.add_argument("--n-heads", type=int, default=4)
     parser.add_argument("--n-layers", type=int, default=4)
@@ -133,6 +233,7 @@ if __name__ == "__main__":
 
     train(
         model,
+        tokenizer,
         tokens,
         seq_len=args.seq_len,
         batch_size=args.batch_size,
@@ -140,6 +241,8 @@ if __name__ == "__main__":
         lr=args.lr,
         device=args.device,
         log_every=args.log_every,
+        train_ratio=args.train_ratio,
+        checkpoint_path=args.checkpoint,
     )
 
     print("Generando texto de ejemplo...", flush=True)
