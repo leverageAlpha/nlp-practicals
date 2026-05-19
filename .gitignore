@@ -14,6 +14,9 @@ venv/
 __pycache__/
 *.py[cod]
 
+# Local model weights
+p5-g10/weights/*.pth
+p5-g10/weights/*.pt
+
 # Local environment files
 .env
-
