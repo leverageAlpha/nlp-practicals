@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 
@@ -71,13 +72,10 @@ def filtrar_no_leidos(buzon_completo, correos_leidos):
     no_leidos = []
     for correo in buzon_completo:
         # Intentamos varios nombres de campo comunes para el ID
-        uid = (
-            correo.get("id")
-            or correo.get("uid")
-            or correo.get("Id")
-            # Fallback: hash del contenido serializado
-            or hash(json.dumps(correo, sort_keys=True))
-        )
+        uid = correo.get("id") or correo.get("uid") or correo.get("Id")
+        if not uid:
+            serializado = json.dumps(correo, sort_keys=True, ensure_ascii=False)
+            uid = hashlib.sha256(serializado.encode("utf-8")).hexdigest()
         if uid not in correos_leidos:
             no_leidos.append((uid, correo))
     return no_leidos

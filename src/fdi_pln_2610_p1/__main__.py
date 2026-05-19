@@ -1,8 +1,7 @@
-import requests
 from dotenv import load_dotenv
 
 from fdi_pln_2610_p1.agente import ejecutar_ciclo, fila, titulo
-from fdi_pln_2610_p1.butler import ALIAS, BUTLER_URL
+from fdi_pln_2610_p1.butler import ALIAS, crear_alias
 
 load_dotenv()
 
@@ -11,14 +10,13 @@ def main():
     titulo("AGENTE DE COMERCIO AUTONOMO", caracter="=")
 
     try:
-        url_registro = f"{BUTLER_URL}/alias/{ALIAS}"
-        res = requests.post(url_registro)
-        if res.status_code in [200, 201]:
+        codigo, texto = crear_alias(ALIAS)
+        if codigo in [200, 201]:
             fila("Alias registrado", ALIAS, "verde")
         else:
             fila(
                 "Aviso alias",
-                f"{ALIAS} ({res.status_code}): {res.text}",
+                f"{ALIAS} ({codigo}): {texto}",
                 "amarillo",
             )
     except Exception as e:

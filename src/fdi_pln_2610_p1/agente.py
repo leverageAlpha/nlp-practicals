@@ -19,6 +19,12 @@ from fdi_pln_2610_p1.butler import (
     print_color,
     ver_destinatarios,
 )
+from fdi_pln_2610_p1.estrategia import (
+    construir_frase_trato,
+    normalizar_destinatarios,
+    ordenar_sobrantes,
+    validar_paquete,
+)
 
 load_dotenv()
 
@@ -203,6 +209,13 @@ Nunca incluyas lo que esperas recibir.
 """
 
 
+def cerrar_correos_procesados(uids):
+    marcar_como_leidos(correos_leidos, uids)
+    guardar_leidos(correos_leidos)
+    for uid in uids:
+        borrar_mail(uid)
+
+
 def ejecutar_ciclo():
     titulo(f"AGENTE {ALIAS} | Estrategia groot")
     turno = 0
@@ -235,14 +248,7 @@ def ejecutar_ciclo():
                 break
 
             raw_destinatarios = ver_destinatarios() or []
-            nombres_validos = []
-            for agente in raw_destinatarios:
-                alias_agente = (
-                    agente.get("alias") if isinstance(agente, dict) else agente
-                )
-                if alias_agente and alias_agente != ALIAS:
-                    nombres_validos.append(alias_agente)
-
+            nombres_validos = normalizar_destinatarios(raw_destinatarios, ALIAS)
             random.shuffle(nombres_validos)
 
             seccion("agentes disponibles")
@@ -253,19 +259,8 @@ def ejecutar_ciclo():
             if nombres_validos:
                 agente_sugerido = nombres_validos[turno % len(nombres_validos)]
 
-            recurso_objetivo = next(iter(faltantes), None)
-            frase_trato = (
-                f"Ofrezco 1 oro a cambio de 1 {recurso_objetivo}."
-                if recurso_objetivo
-                else "Sin faltantes claros; esperar nuevos mensajes."
-            )
-
-            sobrantes_ordenados = {}
-            if "oro" in sobrantes:
-                sobrantes_ordenados["oro"] = sobrantes["oro"]
-            sobrantes_ordenados.update(
-                {clave: valor for clave, valor in sobrantes.items() if clave != "oro"}
-            )
+            frase_trato = construir_frase_trato(faltantes, sobrantes)
+            sobrantes_ordenados = ordenar_sobrantes(sobrantes)
 
             if not buzon:
                 bloque_buzon = "BUZON: sin mensajes nuevos."
@@ -320,10 +315,7 @@ def ejecutar_ciclo():
                 decision = json.loads(contenido)
             except Exception:
                 print_color("  ERROR: No se pudo parsear respuesta del modelo.", "rojo")
-                marcar_como_leidos(correos_leidos, uids_este_turno)
-                guardar_leidos(correos_leidos)
-                for uid in uids_este_turno:
-                    borrar_mail(uid)
+                cerrar_correos_procesados(uids_este_turno)
                 continue
 
             accion = decision["accion"]
@@ -336,12 +328,8 @@ def ejecutar_ciclo():
                 accion, destinatario, razonamiento, contenido_paquete, mensaje_carta
             )
 
-            marcar_como_leidos(correos_leidos, uids_este_turno)
-            guardar_leidos(correos_leidos)
-            for uid in uids_este_turno:
-                borrar_mail(uid)
-
             seccion("resultado")
+            accion_procesada = True
 
             if accion == "esperar":
                 fila("Estado", "Esperando", "gris")
@@ -350,21 +338,23 @@ def ejecutar_ciclo():
                 if not contenido_paquete or not destinatario:
                     fila("ERROR", "cerrar_trato sin paquete o destinatario", "rojo")
                 else:
-                    paquete_limpio = {
-                        clave: valor
-                        for clave, valor in contenido_paquete.items()
-                        if isinstance(valor, int) and valor > 0
-                    }
+                    validacion = validar_paquete(
+                        contenido_paquete, mis_recursos, faltantes
+                    )
+                    paquete_limpio = validacion.paquete
 
-                    if not paquete_limpio:
-                        fila("ERROR", "Paquete vacio tras limpieza", "rojo")
-                    elif any(clave in faltantes for clave in paquete_limpio):
-                        recursos_bloqueados = [
-                            clave for clave in paquete_limpio if clave in faltantes
-                        ]
+                    if (
+                        not validacion.valido
+                        and validacion.motivo == "Paquete vacio tras limpieza"
+                    ):
+                        fila("ERROR", validacion.motivo, "rojo")
+                    elif (
+                        not validacion.valido
+                        and validacion.motivo == "Intento de enviar recursos faltantes"
+                    ):
                         fila(
                             "BLOQUEADO",
-                            f"Intento de enviar faltantes: {recursos_bloqueados}",
+                            f"Intento de enviar faltantes: {list(validacion.bloqueados)}",
                             "rojo",
                         )
                         enviar_carta(
@@ -372,9 +362,9 @@ def ejecutar_ciclo():
                             "ERROR",
                             "Perdona, calcule mal. Podemos replantear el trato?",
                         )
-                    elif not all(
-                        mis_recursos.get(clave, 0) >= cantidad
-                        for clave, cantidad in paquete_limpio.items()
+                    elif (
+                        not validacion.valido
+                        and validacion.motivo == "Stock insuficiente"
                     ):
                         fila(
                             "AVISO",
@@ -404,11 +394,18 @@ def ejecutar_ciclo():
                             enviar_carta(destinatario, "ENVIO_REALIZADO", confirmacion)
                         else:
                             fila("ERROR envio", f"({codigo}): {texto}", "rojo")
+                            accion_procesada = False
 
             elif accion in {"proponer_trato", "rechazar"}:
                 if destinatario and mensaje_carta:
-                    enviar_carta(destinatario, accion.upper(), mensaje_carta)
-                    fila("Carta enviada", f"a {destinatario} ({accion})", "cian")
+                    codigo, texto = enviar_carta(
+                        destinatario, accion.upper(), mensaje_carta
+                    )
+                    if codigo in [200, 201]:
+                        fila("Carta enviada", f"a {destinatario} ({accion})", "cian")
+                    else:
+                        fila("ERROR carta", f"({codigo}): {texto}", "rojo")
+                        accion_procesada = False
                 else:
                     fila(
                         "AVISO",
@@ -417,6 +414,15 @@ def ejecutar_ciclo():
                     )
             else:
                 fila("AVISO", f"Accion desconocida: {accion}", "amarillo")
+
+            if accion_procesada:
+                cerrar_correos_procesados(uids_este_turno)
+            else:
+                fila(
+                    "Buzon",
+                    "Correo conservado para reintento en el proximo turno",
+                    "amarillo",
+                )
 
             if PAUSA_ENTRE_TURNOS > 0:
                 fila("Pausa", f"{PAUSA_ENTRE_TURNOS}s...", "gris")

@@ -1,0 +1,123 @@
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class ResultadoValidacion:
+    paquete: dict[str, int]
+    valido: bool
+    motivo: str = ""
+    bloqueados: tuple[str, ...] = ()
+
+
+def calcular_diferencial(
+    recursos: dict[str, int], objetivos: dict[str, int]
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Devuelve recursos faltantes y recursos disponibles para negociar."""
+    faltantes = {}
+    sobrantes = {}
+
+    for recurso in sorted(set(recursos) | set(objetivos)):
+        tengo = recursos.get(recurso, 0)
+        necesito = objetivos.get(recurso, 0)
+        if necesito > tengo:
+            faltantes[recurso] = necesito - tengo
+        elif tengo > necesito:
+            sobrantes[recurso] = tengo - necesito
+
+    return faltantes, sobrantes
+
+
+def normalizar_destinatarios(raw_destinatarios: Any, alias_propio: str) -> list[str]:
+    """Extrae aliases validos de /gente, aceptando list[str] y list[dict]."""
+    nombres = []
+    for agente in raw_destinatarios or []:
+        if isinstance(agente, dict):
+            alias = agente.get("alias") or agente.get("Alias")
+        else:
+            alias = agente
+
+        if alias and alias != alias_propio and alias not in nombres:
+            nombres.append(alias)
+
+    return nombres
+
+
+def ordenar_sobrantes(sobrantes: dict[str, int]) -> dict[str, int]:
+    """Prioriza recursos no oro; el oro queda como moneda de ultimo recurso."""
+    ordenados = {
+        clave: valor
+        for clave, valor in sorted(sobrantes.items())
+        if clave != "oro" and valor > 0
+    }
+    if sobrantes.get("oro", 0) > 0:
+        ordenados["oro"] = sobrantes["oro"]
+    return ordenados
+
+
+def elegir_recurso_faltante(faltantes: dict[str, int]) -> str | None:
+    """Elige el faltante mas urgente por cantidad pendiente."""
+    if not faltantes:
+        return None
+    return max(faltantes, key=lambda recurso: faltantes[recurso])
+
+
+def construir_frase_trato(faltantes: dict[str, int], sobrantes: dict[str, int]) -> str:
+    """Construye una propuesta simple y concreta para el LLM."""
+    recurso_objetivo = elegir_recurso_faltante(faltantes)
+    sobrantes_ordenados = ordenar_sobrantes(sobrantes)
+    recurso_ofrecido = next(iter(sobrantes_ordenados), None)
+
+    if recurso_objetivo and recurso_ofrecido:
+        return f"Ofrezco 1 {recurso_ofrecido} a cambio de 1 {recurso_objetivo}."
+    if recurso_objetivo:
+        return f"Necesito 1 {recurso_objetivo}; pide una contraoferta concreta."
+    return "Sin faltantes claros; esperar nuevos mensajes."
+
+
+def limpiar_paquete(paquete: Any) -> dict[str, int]:
+    """Normaliza la salida del LLM a un paquete positivo y entero."""
+    if not isinstance(paquete, dict):
+        return {}
+    return {
+        str(clave): valor
+        for clave, valor in paquete.items()
+        if isinstance(valor, int) and valor > 0
+    }
+
+
+def validar_paquete(
+    paquete: Any,
+    inventario: dict[str, int],
+    faltantes: dict[str, int],
+) -> ResultadoValidacion:
+    """Bloquea envios vacios, recursos faltantes y cantidades imposibles."""
+    paquete_limpio = limpiar_paquete(paquete)
+    if not paquete_limpio:
+        return ResultadoValidacion({}, False, "Paquete vacio tras limpieza")
+
+    recursos_bloqueados = tuple(
+        recurso for recurso in paquete_limpio if recurso in faltantes
+    )
+    if recursos_bloqueados:
+        return ResultadoValidacion(
+            paquete_limpio,
+            False,
+            "Intento de enviar recursos faltantes",
+            recursos_bloqueados,
+        )
+
+    sin_stock = tuple(
+        recurso
+        for recurso, cantidad in paquete_limpio.items()
+        if inventario.get(recurso, 0) < cantidad
+    )
+    if sin_stock:
+        return ResultadoValidacion(
+            paquete_limpio,
+            False,
+            "Stock insuficiente",
+            sin_stock,
+        )
+
+    return ResultadoValidacion(paquete_limpio, True)
