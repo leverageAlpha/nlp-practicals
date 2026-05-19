@@ -75,6 +75,71 @@ def construir_frase_trato(faltantes: dict[str, int], sobrantes: dict[str, int]) 
     return "Sin faltantes claros; esperar nuevos mensajes."
 
 
+def resumir_recursos(recursos: dict[str, int]) -> str:
+    if not recursos:
+        return "nada"
+    return ", ".join(f"{cantidad} {nombre}" for nombre, cantidad in recursos.items())
+
+
+def generar_broadcast_general(
+    faltantes: dict[str, int], sobrantes: dict[str, int]
+) -> tuple[str, str] | None:
+    if not faltantes:
+        return None
+    return (
+        "Busco intercambio",
+        (
+            f"Necesito {resumir_recursos(faltantes)}. "
+            f"Ofrezco {resumir_recursos(ordenar_sobrantes(sobrantes))}. "
+            "Si tienes algo que necesito, proponme un intercambio concreto."
+        ),
+    )
+
+
+def generar_propuestas_1a1(
+    faltantes: dict[str, int],
+    sobrantes: dict[str, int],
+    max_propuestas: int = 6,
+) -> list[tuple[str, str]]:
+    propuestas = []
+    for recurso_dar, cantidad_dar in ordenar_sobrantes(sobrantes).items():
+        if recurso_dar == "oro":
+            continue
+        for recurso_pedir in faltantes:
+            asunto = f"Oferta: 1 {recurso_dar} por 1 {recurso_pedir}"
+            cuerpo = (
+                f"Te propongo: te doy 1 {recurso_dar} "
+                f"a cambio de 1 {recurso_pedir}. "
+                f"Tengo {cantidad_dar} {recurso_dar} disponibles. "
+                f"Si aceptas, enviame 1 {recurso_pedir} y yo te envio 1 {recurso_dar}."
+            )
+            propuestas.append((asunto, cuerpo))
+            if len(propuestas) >= max_propuestas:
+                return propuestas
+    return propuestas
+
+
+def generar_compras_con_oro(
+    faltantes: dict[str, int],
+    sobrantes: dict[str, int],
+    precio: int = 2,
+) -> list[tuple[str, str]]:
+    oro_disponible = sobrantes.get("oro", 0)
+    if oro_disponible < precio:
+        return []
+
+    propuestas = []
+    for recurso in faltantes:
+        asunto = f"Compro 1 {recurso} por {precio} oro"
+        cuerpo = (
+            f"Compro 1 {recurso} a cambio de {precio} oro. "
+            f"Tengo {oro_disponible} oro disponibles. "
+            f"Si aceptas, enviame 1 {recurso} y te envio {precio} oro."
+        )
+        propuestas.append((asunto, cuerpo))
+    return propuestas
+
+
 def limpiar_paquete(paquete: Any) -> dict[str, int]:
     """Normaliza la salida del LLM a un paquete positivo y entero."""
     if not isinstance(paquete, dict):

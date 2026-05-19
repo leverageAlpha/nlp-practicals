@@ -21,6 +21,9 @@ from fdi_pln_2610_p1.butler import (
 )
 from fdi_pln_2610_p1.estrategia import (
     construir_frase_trato,
+    generar_broadcast_general,
+    generar_compras_con_oro,
+    generar_propuestas_1a1,
     normalizar_destinatarios,
     ordenar_sobrantes,
     validar_paquete,
@@ -32,6 +35,7 @@ load_dotenv()
 correos_leidos = cargar_leidos()
 
 PAUSA_ENTRE_TURNOS = 3
+BROADCAST_CADA_TURNOS = 4
 ANCHO = 72
 
 
@@ -216,6 +220,35 @@ def cerrar_correos_procesados(uids):
         borrar_mail(uid)
 
 
+def enviar_broadcasts_deterministas(faltantes, sobrantes, destinatarios):
+    """Envia ofertas concretas a todos los agentes sin esperar al LLM."""
+    if not destinatarios:
+        fila("Broadcast", "Sin agentes disponibles", "amarillo")
+        return 0
+
+    propuestas = []
+    general = generar_broadcast_general(faltantes, sobrantes)
+    if general:
+        propuestas.append(general)
+    propuestas.extend(generar_propuestas_1a1(faltantes, sobrantes))
+    propuestas.extend(generar_compras_con_oro(faltantes, sobrantes))
+
+    enviados = 0
+    for asunto, cuerpo in propuestas:
+        for destinatario in destinatarios:
+            codigo, texto = enviar_carta(destinatario, asunto, cuerpo)
+            if codigo in [200, 201]:
+                enviados += 1
+            else:
+                fila("ERROR broadcast", f"{destinatario} ({codigo}): {texto}", "rojo")
+
+    if enviados:
+        fila("Broadcast", f"{enviados} cartas deterministas enviadas", "cian")
+    else:
+        fila("Broadcast", "No habia propuestas deterministas utiles", "gris")
+    return enviados
+
+
 def ejecutar_ciclo():
     titulo(f"AGENTE {ALIAS} | Estrategia groot")
     turno = 0
@@ -254,6 +287,14 @@ def ejecutar_ciclo():
             seccion("agentes disponibles")
             fila("", "  ".join(nombres_validos) or "(ninguno)")
             imprimir_buzon(buzon)
+
+            if not buzon and (turno == 1 or turno % BROADCAST_CADA_TURNOS == 0):
+                seccion("broadcast determinista")
+                enviar_broadcasts_deterministas(faltantes, sobrantes, nombres_validos)
+                if PAUSA_ENTRE_TURNOS > 0:
+                    fila("Pausa", f"{PAUSA_ENTRE_TURNOS}s...", "gris")
+                    time.sleep(PAUSA_ENTRE_TURNOS)
+                continue
 
             agente_sugerido = None
             if nombres_validos:
