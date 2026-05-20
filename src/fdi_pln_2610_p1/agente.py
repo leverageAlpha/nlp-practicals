@@ -1,4 +1,4 @@
-import json
+﻿import json
 import random
 import time
 
@@ -27,6 +27,12 @@ from fdi_pln_2610_p1.estrategia import (
     normalizar_destinatarios,
     ordenar_sobrantes,
     validar_paquete,
+)
+from fdi_pln_2610_p1.memoria import (
+    buscar_propuesta_aceptada,
+    extraer_trato_de_asunto,
+    marcar_cerrada,
+    registrar_propuesta,
 )
 
 load_dotenv()
@@ -220,7 +226,7 @@ def cerrar_correos_procesados(uids):
         borrar_mail(uid)
 
 
-def enviar_broadcasts_deterministas(faltantes, sobrantes, destinatarios):
+def enviar_broadcasts_deterministas(faltantes, sobrantes, destinatarios, turno):
     """Envia ofertas concretas a todos los agentes sin esperar al LLM."""
     if not destinatarios:
         fila("Broadcast", "Sin agentes disponibles", "amarillo")
@@ -239,6 +245,10 @@ def enviar_broadcasts_deterministas(faltantes, sobrantes, destinatarios):
             codigo, texto = enviar_carta(destinatario, asunto, cuerpo)
             if codigo in [200, 201]:
                 enviados += 1
+                trato = extraer_trato_de_asunto(asunto)
+                if trato:
+                    ofrezco, pido = trato
+                    registrar_propuesta(destinatario, ofrezco, pido, cuerpo, turno)
             else:
                 fila("ERROR broadcast", f"{destinatario} ({codigo}): {texto}", "rojo")
 
@@ -247,6 +257,50 @@ def enviar_broadcasts_deterministas(faltantes, sobrantes, destinatarios):
     else:
         fila("Broadcast", "No habia propuestas deterministas utiles", "gris")
     return enviados
+
+
+def manejar_aceptaciones_pendientes(no_leidos_con_uid, mis_recursos, faltantes, sobrantes):
+    """Cierra aceptaciones de propuestas que el agente recuerda haber enviado."""
+    procesados = []
+    for uid, correo in no_leidos_con_uid:
+        propuesta = buscar_propuesta_aceptada(correo)
+        if not propuesta:
+            continue
+
+        destinatario = correo.get("remi")
+        validacion = validar_paquete(propuesta["ofrezco"], mis_recursos, sobrantes)
+        if not validacion.valido:
+            fila(
+                "Memoria",
+                f"No puedo cerrar propuesta recordada: {validacion.motivo}",
+                "amarillo",
+            )
+            marcar_cerrada(propuesta["id"])
+            procesados.append(uid)
+            continue
+
+        codigo, texto = enviar_paquete(destinatario, validacion.paquete)
+        if codigo != 200:
+            fila("ERROR memoria", f"({codigo}): {texto}", "rojo")
+            continue
+
+        for recurso, cantidad in validacion.paquete.items():
+            mis_recursos[recurso] = mis_recursos.get(recurso, 0) - cantidad
+
+        enviar_carta(
+            destinatario,
+            "ENVIO_REALIZADO",
+            (
+                f"Perfecto, cierro el trato recordado. Te envio "
+                f"{json.dumps(validacion.paquete, ensure_ascii=False)}. "
+                f"Espero recibir {json.dumps(propuesta['pido'], ensure_ascii=False)}."
+            ),
+        )
+        marcar_cerrada(propuesta["id"])
+        fila("Memoria", f"Trato cerrado con {destinatario}", "verde")
+        procesados.append(uid)
+
+    return procesados
 
 
 def ejecutar_ciclo():
@@ -288,9 +342,27 @@ def ejecutar_ciclo():
             fila("", "  ".join(nombres_validos) or "(ninguno)")
             imprimir_buzon(buzon)
 
+            aceptaciones = manejar_aceptaciones_pendientes(
+                no_leidos_con_uid, mis_recursos, faltantes, sobrantes
+            )
+            if aceptaciones:
+                cerrar_correos_procesados(aceptaciones)
+                no_leidos_con_uid = [
+                    par for par in no_leidos_con_uid if par[0] not in aceptaciones
+                ]
+                buzon = [correo for _, correo in no_leidos_con_uid]
+                uids_este_turno = [uid for uid, _ in no_leidos_con_uid]
+                if not buzon:
+                    if PAUSA_ENTRE_TURNOS > 0:
+                        fila("Pausa", f"{PAUSA_ENTRE_TURNOS}s...", "gris")
+                        time.sleep(PAUSA_ENTRE_TURNOS)
+                    continue
+
             if not buzon and (turno == 1 or turno % BROADCAST_CADA_TURNOS == 0):
                 seccion("broadcast determinista")
-                enviar_broadcasts_deterministas(faltantes, sobrantes, nombres_validos)
+                enviar_broadcasts_deterministas(
+                    faltantes, sobrantes, nombres_validos, turno
+                )
                 if PAUSA_ENTRE_TURNOS > 0:
                     fila("Pausa", f"{PAUSA_ENTRE_TURNOS}s...", "gris")
                     time.sleep(PAUSA_ENTRE_TURNOS)
@@ -380,7 +452,7 @@ def ejecutar_ciclo():
                     fila("ERROR", "cerrar_trato sin paquete o destinatario", "rojo")
                 else:
                     validacion = validar_paquete(
-                        contenido_paquete, mis_recursos, faltantes
+                        contenido_paquete, mis_recursos, sobrantes
                     )
                     paquete_limpio = validacion.paquete
 
@@ -391,11 +463,11 @@ def ejecutar_ciclo():
                         fila("ERROR", validacion.motivo, "rojo")
                     elif (
                         not validacion.valido
-                        and validacion.motivo == "Intento de enviar recursos faltantes"
+                        and validacion.motivo == "Intento de enviar recursos no sobrantes"
                     ):
                         fila(
                             "BLOQUEADO",
-                            f"Intento de enviar faltantes: {list(validacion.bloqueados)}",
+                            f"Intento de enviar no sobrantes: {list(validacion.bloqueados)}",
                             "rojo",
                         )
                         enviar_carta(
@@ -477,3 +549,5 @@ def ejecutar_ciclo():
             break
         except Exception as exc:
             print_color(f"  ERROR CRITICO: {exc}", "rojo")
+
+
