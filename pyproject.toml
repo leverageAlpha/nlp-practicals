@@ -1,7 +1,7 @@
 [project]
 name = "fdi_pln_2610_p1"
 version = "1.0"
-description = "Agente comerciante PLN - Equipo 10"
+description = "NLP coursework repository with LLM agents, search, RAG, audio reconstruction, and transformer experiments"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

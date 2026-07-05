@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "fdi-pln-2610-p5"
 version = "1.0"
-description = "Practica 5: tiny transformer causal y NER"
+description = "Tiny transformer project with causal language modeling and named entity recognition"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Equipo 10" }]

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fdi-pln-2610-p4"
 version = "1.0"
-description = "Buscador inteligente del Quijote con búsqueda clásica, semántica y RAG"
+description = "Don Quixote search application with classic retrieval, semantic search, hybrid ranking, and RAG"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
